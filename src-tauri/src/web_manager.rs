@@ -206,7 +206,7 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
         "forge" => Some("forge"),
         "fabric-loader" => Some("fabric"),
         "quilt-loader" => Some("quilt"),
-        "neoforge" => None,
+        "neoforge" => Some("neoforge"),
         _ => None,
     };
     if let Some(loader_key) = loader_key {
