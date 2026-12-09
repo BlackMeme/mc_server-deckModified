@@ -204,23 +204,20 @@ impl PodmanEngine {
         let data_path = self.data_dir.to_string_lossy().to_string();
         let ssh_config_path = self.ssh_config_dir.to_string_lossy().to_string();
 
-        // 1. Asegurar o crear el Pod mc-pod
-        let pod_status = self.get_pod_status_detailed().await;
-        if pod_status.status == "Not Created" || pod_status.desync_detected {
-            // Limpiar si había residuo desincronizado
-            let _ = self.run_podman(&["pod", "rm", "-f", "mc-pod"]).await;
-
-            let (created, out) = self.run_podman(&[
-                "pod", "create",
-                "--name", "mc-pod",
-                "-p", "25565:25565",
-                "-p", "19132:19132/udp",
-                "-p", "2222:2222",
-            ]).await;
-
-            if !created {
-                return Err(format!("Error al crear el pod 'mc-pod': {}", out));
-            }
+        // 1. Recréer le pod Minecraft sans SFTP : le SFTP doit rester disponible
+        // lorsque le serveur Minecraft est arrêté. Les données sont persistées dans data_dir.
+        let _ = self.run_podman(&["stop", "-t", "10", "mc-ssh"]).await;
+        let _ = self.run_podman(&["rm", "-f", "mc-ssh"]).await;
+        let _ = self.run_podman(&["pod", "stop", "-t", "10", "mc-pod"]).await;
+        let _ = self.run_podman(&["pod", "rm", "-f", "mc-pod"]).await;
+        let (created, out) = self.run_podman(&[
+            "pod", "create",
+            "--name", "mc-pod",
+            "-p", "25565:25565",
+            "-p", "19132:19132/udp",
+        ]).await;
+        if !created {
+            return Err(format!("Impossible de créer le pod Minecraft : {}", out));
         }
 
         // 2. Limpiar mc-server previo
@@ -345,8 +342,8 @@ impl PodmanEngine {
             let ssh_args = vec![
                 "run", "-d",
                 "--name", "mc-ssh",
-                "--pod", "mc-pod",
                 "--restart", "unless-stopped",
+                "-p", "2222:2222",
                 "-e", "PASSWORD_ACCESS=true",
                 "-e", &u_env,
                 "-e", &p_env,
@@ -452,7 +449,6 @@ impl PodmanEngine {
             "--name", "mc-pod",
             "-p", "25565:25565",
             "-p", "19132:19132/udp",
-            "-p", "2222:2222",
         ]).await;
 
         if !created {
