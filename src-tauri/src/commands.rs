@@ -89,6 +89,34 @@ pub fn save_config(
     Ok(())
 }
 
+
+/// Ouvre le dossier de données du serveur dans le gestionnaire de fichiers de SteamOS.
+#[tauri::command]
+pub fn open_server_folder(state: State<'_, SharedPodmanEngine>) -> Result<String, String> {
+    let folder = &state.data_dir;
+    if !folder.is_dir() {
+        std::fs::create_dir_all(folder)
+            .map_err(|e| format!("Impossible de créer le dossier serveur {}: {}", folder.display(), e))?;
+    }
+
+    let mut command = if std::env::var_os("FLATPAK_ID").is_some() {
+        let mut cmd = std::process::Command::new("flatpak-spawn");
+        cmd.args(["--host", "xdg-open"]);
+        cmd
+    } else {
+        std::process::Command::new("xdg-open")
+    };
+
+    command.arg(folder)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Impossible d'ouvrir le gestionnaire de fichiers: {}", e))?;
+
+    Ok(folder.to_string_lossy().to_string())
+}
+
 #[tauri::command]
 pub fn install_shortcuts() -> Result<String, String> {
     SteamOSHelper::install_desktop_shortcuts(None)
