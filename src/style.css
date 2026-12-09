@@ -1350,3 +1350,20 @@ input:checked + .slider:before {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.25);
 }
+
+/* Modpack Browser */
+.modpack-search-card, .modpack-api-card { margin-bottom: 18px; gap: 16px; }
+.modpack-controls { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+.modpack-controls .form-group { flex: 0 1 190px; }
+.modpack-query { flex: 1 1 260px !important; }
+.modpack-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; margin-top: 12px; }
+.modpack-result { display: flex; flex-direction: column; gap: 8px; padding: 16px; background: rgba(255,255,255,.035); border: 1px solid var(--border-color); border-radius: var(--radius-md); min-width: 0; }
+.modpack-result h3 { font-size: .98rem; line-height: 1.35; overflow-wrap: anywhere; }
+.modpack-result p { color: var(--text-muted); font-size: .82rem; line-height: 1.45; overflow-wrap: anywhere; }
+.modpack-result small { color: var(--text-dim); font-size: .75rem; }
+.modpack-result a { margin-top: auto; }
+#modpack-search-status, #curseforge-key-status { display: block; min-height: 22px; }
+@media (max-width: 760px) {
+  .modpack-controls { align-items: stretch; flex-direction: column; }
+  .modpack-controls .form-group, .modpack-query { width: 100%; flex-basis: auto !important; }
+}
