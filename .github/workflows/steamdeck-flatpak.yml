@@ -16,6 +16,10 @@ on:
       - 'packaging/flatpak/**'
       - '.github/workflows/steamdeck-flatpak.yml'
 
+concurrency:
+  group: steamdeck-flatpak-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-24.04
