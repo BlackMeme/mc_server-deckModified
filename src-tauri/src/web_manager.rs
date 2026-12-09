@@ -53,7 +53,7 @@ fn safe_upload_name(raw: &str) -> Option<String> {
 fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEngine, secret: &str) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
-    let mut reader = BufReader::new(&mut stream);
+    let mut reader = BufReader::with_capacity(1, &mut stream);
     let mut request_line = String::new();
     if reader.read_line(&mut request_line).is_err() || request_line.is_empty() { return; }
     let mut parts = request_line.split_whitespace();
