@@ -37,6 +37,9 @@
           <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
           <span data-i18n="nav.network">Network & Access</span>
         </button>
+        <button class="nav-tab" data-tab="worlds">
+          <span>🌍</span><span>World Import</span>
+        </button>
         <button class="nav-tab" data-tab="modpacks">
           <span>📦</span><span>Modpacks</span>
         </button>
@@ -528,6 +531,34 @@
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- WORLD IMPORTER -->
+      <section id="tab-worlds" class="tab-content">
+        <div class="tools-container">
+          <div class="config-header-banner">
+            <h2>World Importer</h2>
+            <p>Import a Minecraft world from a ZIP archive without reinstalling your server or modpack.</p>
+          </div>
+          <div class="card modpack-api-card">
+            <div class="form-group">
+              <label for="world-archive-path">ZIP archive path on the Steam Deck</label>
+              <input id="world-archive-path" class="form-input mono" type="text" placeholder="/home/deck/Downloads/MyWorld.zip">
+              <small class="helper-text">For now, copy the full path from the file manager. The archive must contain level.dat at its root or in one top-level world folder.</small>
+            </div>
+            <div class="form-group">
+              <label for="world-import-name">World folder name</label>
+              <input id="world-import-name" class="form-input" type="text" value="world" maxlength="48">
+              <small class="helper-text">Use "world" to replace the current default world, or another name to import it alongside existing worlds.</small>
+            </div>
+            <div class="highlight-box">
+              <strong>Safety</strong>
+              <p class="text-sm text-muted">The Minecraft pod is stopped before import. If a folder with the same name already exists, it is renamed to a timestamped backup. Mods and configuration files are not deleted.</p>
+            </div>
+            <button id="btn-import-world" class="btn btn-primary">Import world ZIP</button>
+            <div id="world-import-status" class="helper-text" aria-live="polite">No import running.</div>
           </div>
         </div>
       </section>
