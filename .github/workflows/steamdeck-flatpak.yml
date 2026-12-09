@@ -56,8 +56,8 @@ jobs:
           install -Dm755 src-tauri/target/release/mc-server-deck packaging/flatpak/build-output/mc-server-deck
           install -Dm644 assets/icon.png packaging/flatpak/build-output/icon.png
           flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user --noninteractive flathub org.gnome.Platform//48 org.gnome.Sdk//48
-          flatpak-builder --user --force-clean --repo=flatpak-repo flatpak-build packaging/flatpak/com.mcserverdeck.deckcraft.yml
+          flatpak install --user --noninteractive flathub org.gnome.Platform//51 org.gnome.Sdk//51
+          flatpak-builder --user --force-clean --default-branch=stable --repo=flatpak-repo flatpak-build packaging/flatpak/com.mcserverdeck.deckcraft.yml
           flatpak build-bundle flatpak-repo MC-Server-Deck.flatpak com.mcserverdeck.deckcraft stable
 
       - name: Upload Steam Deck installer
