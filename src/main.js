@@ -762,6 +762,102 @@ function resetIdleTimer() {
 });
 
 // ==========================================
+// MODPACK BROWSER (search stage)
+// ==========================================
+const modpackProvider = document.getElementById("modpack-provider");
+const modpackQuery = document.getElementById("modpack-query");
+const modpackSearchButton = document.getElementById("btn-search-modpacks");
+const modpackSearchStatus = document.getElementById("modpack-search-status");
+const modpackResults = document.getElementById("modpack-results");
+const curseforgeApiInput = document.getElementById("curseforge-api-key");
+const curseforgeKeyStatus = document.getElementById("curseforge-key-status");
+
+function renderModpackResults(provider, payload) {
+  const items = provider === "modrinth" ? (payload.hits || []) : (payload.data || []);
+  modpackResults.replaceChildren();
+  if (!items.length) {
+    modpackSearchStatus.textContent = "No modpacks found.";
+    return;
+  }
+  for (const item of items) {
+    const card = document.createElement("article");
+    card.className = "modpack-result";
+    const title = document.createElement("h3");
+    title.textContent = provider === "modrinth" ? (item.title || "Untitled") : (item.name || "Untitled");
+    const description = document.createElement("p");
+    description.textContent = provider === "modrinth" ? (item.description || "") : (item.summary || "");
+    const meta = document.createElement("small");
+    meta.textContent = provider === "modrinth"
+      ? `Author: ${item.author || "Unknown"} · Downloads: ${Number(item.downloads || 0).toLocaleString()}`
+      : `Downloads: ${Number(item.downloadCount || 0).toLocaleString()}`;
+    const link = document.createElement("a");
+    link.className = "external-link";
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.href = provider === "modrinth"
+      ? `https://modrinth.com/modpack/${encodeURIComponent(item.slug || item.project_id || "")}`
+      : (item.links?.website || `https://www.curseforge.com/minecraft/modpacks/${encodeURIComponent(item.slug || "")}`);
+    link.textContent = "Open project page ↗";
+    card.append(title, description, meta, link);
+    modpackResults.appendChild(card);
+  }
+  modpackSearchStatus.textContent = `${items.length} result(s) · ${provider === "modrinth" ? "Modrinth" : "CurseForge"}`;
+}
+
+async function searchModpacks() {
+  const provider = modpackProvider?.value || "modrinth";
+  const query = modpackQuery?.value?.trim() || "";
+  if (!query) {
+    modpackSearchStatus.textContent = "Enter a search term first.";
+    return;
+  }
+  modpackSearchButton.disabled = true;
+  modpackSearchStatus.textContent = "Searching…";
+  modpackResults.replaceChildren();
+  try {
+    const payload = await invoke("search_modpacks", { provider, query, gameVersion: null, loader: null });
+    renderModpackResults(provider, payload);
+  } catch (error) {
+    modpackSearchStatus.textContent = String(error);
+  } finally {
+    modpackSearchButton.disabled = false;
+  }
+}
+
+async function refreshCurseForgeKeyStatus() {
+  if (!curseforgeKeyStatus) return;
+  try {
+    const exists = await invoke("has_curseforge_api_key");
+    curseforgeKeyStatus.textContent = exists ? "CurseForge API key saved locally." : "No CurseForge API key saved.";
+  } catch (error) {
+    curseforgeKeyStatus.textContent = String(error);
+  }
+}
+
+if (modpackSearchButton) modpackSearchButton.addEventListener("click", searchModpacks);
+if (modpackQuery) modpackQuery.addEventListener("keydown", event => {
+  if (event.key === "Enter") searchModpacks();
+});
+if (curseforgeApiInput) {
+  document.getElementById("btn-save-curseforge-key").addEventListener("click", async () => {
+    const key = curseforgeApiInput.value.trim();
+    if (!key) {
+      curseforgeKeyStatus.textContent = "Paste your API key first.";
+      return;
+    }
+    try {
+      await invoke("save_curseforge_api_key", { key });
+      curseforgeApiInput.value = "";
+      curseforgeKeyStatus.textContent = "API key saved locally.";
+      showToast("CurseForge API key saved.", "success");
+    } catch (error) {
+      curseforgeKeyStatus.textContent = String(error);
+      showToast(String(error), "error");
+    }
+  });
+}
+
+// ==========================================
 // INITIALIZATION
 // ==========================================
 async function init() {
@@ -779,6 +875,7 @@ async function init() {
 
   resetIdleTimer();
   await loadConfigData();
+  await refreshCurseForgeKeyStatus();
   await loadMinecraftVersions();
   await loadNetworkInfo();
   await refreshStatus();
