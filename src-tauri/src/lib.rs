@@ -38,6 +38,7 @@ pub fn run() {
             commands::get_network_info,
             commands::test_upnp,
             commands::load_config,
+            commands::get_active_modpack_info,
             commands::save_config,
             commands::install_shortcuts,
             commands::open_server_folder,
