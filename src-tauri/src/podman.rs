@@ -388,17 +388,52 @@ impl PodmanEngine {
         Ok("Servidor de Minecraft desplegado y sincronizado correctamente en mc-pod.".to_string())
     }
 
-    /// S'assure que le service SFTP autonome reste disponible indépendamment du pod Minecraft.
+    /// S'assure que SFTP est un conteneur autonome, hors du pod Minecraft.
+    /// Migre automatiquement les anciennes installations où mc-ssh était encore membre du pod.
     async fn ensure_sftp_running(&self) -> Result<String, String> {
         let (inspected, output) = self.run_podman(&["inspect", "mc-ssh", "--format", "json"]).await;
-        if !inspected {
-            return Err(format!("Conteneur SFTP mc-ssh introuvable : {}", output));
+        let mut must_recreate = !inspected;
+        let mut is_running = false;
+        if inspected {
+            if let Ok(value) = serde_json::from_str::<Value>(&output) {
+                let item = value.as_array().and_then(|a| a.first()).unwrap_or(&value);
+                is_running = item.pointer("/State/Running").and_then(Value::as_bool).unwrap_or(false);
+                let pod = item.get("Pod").and_then(Value::as_str).unwrap_or("");
+                let pod_name = item.get("PodName").and_then(Value::as_str).unwrap_or("");
+                must_recreate = (!pod.is_empty() && pod != "0") || !pod_name.is_empty();
+            } else {
+                must_recreate = true;
+            }
         }
-        let running = serde_json::from_str::<Value>(&output).ok()
-            .and_then(|v| v.as_array().and_then(|a| a.first()).cloned().or(Some(v)))
-            .and_then(|v| v.pointer("/State/Running").and_then(Value::as_bool))
-            .unwrap_or(false);
-        if running { return Ok("SFTP actif (port 2222).".into()); }
+
+        let config = self.load_config();
+        if !config.enable_ssh {
+            return Ok("SFTP désactivé dans la configuration.".into());
+        }
+
+        if must_recreate {
+            let _ = self.run_podman(&["stop", "-t", "5", "mc-ssh"]).await;
+            let _ = self.run_podman(&["rm", "-f", "mc-ssh"]).await;
+            let user = if config.ssh_user.is_empty() { "adminmc" } else { config.ssh_user.as_str() };
+            let password = if config.ssh_pass.is_empty() { "deckcraft123" } else { config.ssh_pass.as_str() };
+            let user_env = format!("USER_NAME={}", user);
+            let pass_env = format!("USER_PASSWORD={}", password);
+            let data_volume = format!("{}:/servidor-mc:Z", self.data_dir.to_string_lossy());
+            let config_volume = format!("{}:/config:Z", self.ssh_config_dir.to_string_lossy());
+            let args = [
+                "run", "-d", "--name", "mc-ssh", "--restart", "unless-stopped",
+                "--userns", "keep-id", "-p", "2222:2222",
+                "-e", "PUID=1000", "-e", "PGID=1000", "-e", "UMASK=002",
+                "-e", "PASSWORD_ACCESS=true", "-e", user_env.as_str(), "-e", pass_env.as_str(),
+                "-v", data_volume.as_str(), "-v", config_volume.as_str(),
+                "lscr.io/linuxserver/openssh-server:latest"
+            ];
+            let (created, detail) = self.run_podman(&args).await;
+            if created { return Ok("Ancien SFTP migré hors du pod Minecraft et démarré sur le port 2222.".into()); }
+            return Err(format!("Impossible de recréer le conteneur SFTP indépendant : {}", detail));
+        }
+
+        if is_running { return Ok("SFTP actif indépendamment (port 2222).".into()); }
         let (started, detail) = self.run_podman(&["start", "mc-ssh"]).await;
         if started { Ok("SFTP redémarré indépendamment (port 2222).".into()) }
         else { Err(format!("Minecraft a changé d'état, mais SFTP n'a pas pu démarrer : {}", detail)) }
