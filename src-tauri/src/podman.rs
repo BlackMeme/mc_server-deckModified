@@ -43,7 +43,16 @@ impl PodmanEngine {
 
     /// Comprueba si podman está disponible en PATH
     pub async fn is_podman_available(&self) -> bool {
-        let output = Command::new("podman")
+        // Flatpak ne voit pas directement les exécutables de l'hôte.
+        // On délègue donc Podman à SteamOS via flatpak-spawn, sans privilèges root.
+        let mut command = if std::env::var_os("FLATPAK_ID").is_some() {
+            let mut cmd = Command::new("flatpak-spawn");
+            cmd.args(["--host", "podman"]);
+            cmd
+        } else {
+            Command::new("podman")
+        };
+        let output = command
             .env_remove("LD_PRELOAD")
             .arg("--version")
             .output()
@@ -53,7 +62,13 @@ impl PodmanEngine {
 
     /// Ejecuta un comando podman capturando stdout y stderr
     pub async fn run_podman(&self, args: &[&str]) -> (bool, String) {
-        let mut cmd = Command::new("podman");
+        let mut cmd = if std::env::var_os("FLATPAK_ID").is_some() {
+            let mut command = Command::new("flatpak-spawn");
+            command.args(["--host", "podman"]);
+            command
+        } else {
+            Command::new("podman")
+        };
         cmd.env_remove("LD_PRELOAD");
         cmd.args(args);
         cmd.stdout(Stdio::piped());
