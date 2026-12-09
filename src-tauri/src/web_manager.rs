@@ -136,13 +136,16 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
     config.crossplay = false;
     config.custom_env.insert("MODRINTH_MODPACK".into(), format!("/data/.modpack-imports/{}", name));
     let loader_key = match loader.0.as_str() {
-        "neoforge" => "neoforge",
-        "forge" => "forge",
-        "fabric-loader" => "fabric",
-        "quilt-loader" => "quilt",
-        _ => "unknown",
+        "forge" => Some("forge"),
+        "fabric-loader" => Some("fabric"),
+        "quilt-loader" => Some("quilt"),
+        // NeoForge est résolu depuis les dépendances du fichier MRPACK par l'image serveur.
+        "neoforge" => None,
+        _ => None,
     };
-    config.custom_env.insert("MODRINTH_LOADER".into(), loader_key.into());
+    if let Some(loader_key) = loader_key {
+        config.custom_env.insert("MODRINTH_LOADER".into(), loader_key.into());
+    }
     let deployment = engine.deploy_server(config).await;
     if let Err(error) = deployment {
         let _ = engine.stop_pod().await;
