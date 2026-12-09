@@ -53,6 +53,8 @@ const elements = {
   cardServerBadge: document.getElementById("card-server-badge"),
   dashboardVersionVal: document.getElementById("dashboard-version-val"),
   dashboardRamVal: document.getElementById("dashboard-ram-val"),
+  dashboardLoaderVal: document.getElementById("dashboard-loader-val"),
+  dashboardJavaVal: document.getElementById("dashboard-java-val"),
   cardTunnelBadge: document.getElementById("card-tunnel-badge"),
   dashboardLocalIp: document.getElementById("dashboard-local-ip"),
   dashboardPublicIp: document.getElementById("dashboard-public-ip"),
@@ -182,8 +184,30 @@ async function refreshStatus() {
     const status = await invoke("get_status");
     lastStatus = status;
     updateStatusUI(status);
+    refreshActiveModpackInfo();
   } catch (err) {
     console.error("Error fetching status:", err);
+  }
+}
+
+async function refreshActiveModpackInfo() {
+  try {
+    const [config, modpack] = await Promise.all([
+      invoke("load_config"),
+      invoke("get_active_modpack_info")
+    ]);
+    if (modpack) {
+      elements.dashboardVersionVal.textContent = `${modpack.minecraft || config.version} (Modrinth)`;
+      elements.dashboardLoaderVal.textContent = `${modpack.loader?.name || "Auto"} ${modpack.loader?.version || ""}`.trim();
+      elements.dashboardJavaVal.textContent = (modpack.java_image || "auto").replace("java", "Java ");
+    } else {
+      elements.dashboardVersionVal.textContent = `${config.version} (${config.server_type})`;
+      elements.dashboardLoaderVal.textContent = "Aucun modpack détecté";
+      elements.dashboardJavaVal.textContent = "Selon l'image serveur";
+    }
+    elements.dashboardRamVal.textContent = config.memory || "—";
+  } catch (err) {
+    console.warn("Impossible de lire les informations du modpack actif:", err);
   }
 }
 
