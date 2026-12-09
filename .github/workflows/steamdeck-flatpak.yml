@@ -6,6 +6,7 @@ on:
     branches:
       - feature/modpack-browser-world-importer
     paths:
+      - 'index.html'
       - 'src/**'
       - 'src-tauri/**'
       - 'package.json'
