@@ -73,6 +73,12 @@ pub fn start(engine: SharedPodmanEngine) -> Result<WebManagerInfo, String> {
                     } else if method == "GET" && path == "/api/status" {
                         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
                         match runtime { Ok(rt) => { let s = rt.block_on(engine.get_pod_status_detailed()); ("200 OK", "application/json", serde_json::to_string(&s).unwrap_or_else(|_| "{}".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
+                    } else if method == "GET" && path == "/api/metrics" {
+                        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+                        match runtime { Ok(rt) => { let m = rt.block_on(collect_metrics(&engine)); ("200 OK", "application/json", serde_json::to_string(&m).unwrap_or_else(|_| "{}".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
+                    } else if method == "GET" && path == "/api/logs" {
+                        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+                        match runtime { Ok(rt) => { let logs = rt.block_on(engine.get_server_logs(100)).unwrap_or_default(); ("200 OK", "application/json", serde_json::to_string(&logs).unwrap_or_else(|_| "null".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
                     } else if method == "POST" && ["/api/start", "/api/stop", "/api/restart"].contains(&path) {
                         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
                         match runtime {
@@ -89,6 +95,66 @@ pub fn start(engine: SharedPodmanEngine) -> Result<WebManagerInfo, String> {
         }
     }).map_err(|e| e.to_string())?;
     Ok(info)
+}
+
+
+#[derive(Serialize)]
+struct Metrics {
+    cpu_percent: f64, ram_used_mb: u64, ram_total_mb: u64, ram_percent: f64,
+    disk_used_gb: f64, disk_total_gb: f64, disk_percent: f64,
+    container_cpu_percent: Option<f64>, container_memory: Option<String>,
+}
+fn cpu_snapshot() -> Option<(u64,u64)> {
+    let s=fs::read_to_string("/proc/stat").ok()?;
+    let l=s.lines().next()?;
+    let mut n=l.split_whitespace().skip(1).map(|v|v.parse::<u64>().ok());
+    let user=n.next()??; let nice=n.next()??; let system=n.next()??; let idle=n.next()??;
+    let iowait=n.next().flatten().unwrap_or(0); let irq=n.next().flatten().unwrap_or(0);
+    let softirq=n.next().flatten().unwrap_or(0); let steal=n.next().flatten().unwrap_or(0);
+    let idle_all=idle+iowait; let total=user+nice+system+idle_all+irq+softirq+steal;
+    Some((total,idle_all))
+}
+fn memory_snapshot() -> Option<(u64,u64)> {
+    let s=fs::read_to_string("/proc/meminfo").ok()?;
+    let mut total=0; let mut available=0;
+    for l in s.lines() {
+        let mut p=l.split_whitespace();
+        match p.next()? {
+            "MemTotal:" => total=p.next()?.parse::<u64>().ok()?,
+            "MemAvailable:" => available=p.next()?.parse::<u64>().ok()?,
+            _=>{}
+        }
+    }
+    if total==0 {None} else {Some((total.saturating_sub(available),total))}
+}
+fn parse_percent(v: &Value) -> Option<f64> {
+    v.as_str()?.trim().trim_end_matches('%').parse().ok()
+}
+async fn collect_metrics(engine: &SharedPodmanEngine) -> Metrics {
+    let before=cpu_snapshot();
+    tokio::time::sleep(Duration::from_millis(180)).await;
+    let after=cpu_snapshot();
+    let cpu=match (before,after) {
+        (Some((t1,i1)),Some((t2,i2))) if t2>t1 => (100.0*(t2-t1).saturating_sub(i2.saturating_sub(i1)) as f64/(t2-t1) as f64).clamp(0.0,100.0),
+        _=>0.0
+    };
+    let (used,total)=memory_snapshot().unwrap_or((0,0));
+    let (disk_used,disk_total)=match std::process::Command::new("df").args(["-B1","--output=used,size"]).arg(dirs::home_dir().unwrap_or_else(||PathBuf::from("/"))).output() {
+        Ok(o) if o.status.success()=>String::from_utf8_lossy(&o.stdout).lines().nth(1).and_then(|l|{let mut p=l.split_whitespace();Some((p.next()?.parse::<u64>().ok()?,p.next()?.parse::<u64>().ok()?))}).unwrap_or((0,0)),
+        _=>(0,0)
+    };
+    let (_,stats)=engine.run_podman(&["stats","--no-stream","--format","json","mc-server"]).await;
+    let value:Value=serde_json::from_str(&stats).unwrap_or(Value::Null);
+    let row=value.as_array().and_then(|a|a.first()).unwrap_or(&value);
+    let container_cpu_percent=row.get("CPU").or_else(||row.get("CPUPerc")).and_then(parse_percent);
+    let container_memory=row.get("MemUsage").or_else(||row.get("Mem")).and_then(|v|v.as_str()).map(str::to_string);
+    Metrics {
+        cpu_percent:cpu, ram_used_mb:used/1024, ram_total_mb:total/1024,
+        ram_percent:if total>0 {used as f64*100.0/total as f64}else{0.0},
+        disk_used_gb:disk_used as f64/1_000_000_000.0, disk_total_gb:disk_total as f64/1_000_000_000.0,
+        disk_percent:if disk_total>0 {disk_used as f64*100.0/disk_total as f64}else{0.0},
+        container_cpu_percent, container_memory
+    }
 }
 
 pub fn info() -> Option<WebManagerInfo> { WEB_INFO.get().cloned() }
