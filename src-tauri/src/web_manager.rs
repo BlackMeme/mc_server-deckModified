@@ -105,6 +105,46 @@ fn validate_mrpack(path: &std::path::Path) -> Result<Value, String> {
     Ok(manifest)
 }
 
+pub fn active_modpack_info(engine: &SharedPodmanEngine) -> Option<Value> {
+    let metadata_path = engine.base_dir.join("active_modpack.json");
+    if let Ok(content) = fs::read_to_string(&metadata_path) {
+        if let Ok(value) = serde_json::from_str::<Value>(&content) { return Some(value); }
+    }
+
+    // Migration douce : les anciennes installations stockaient déjà le chemin du MRPACK
+    // dans la configuration, mais pas encore son manifeste résumé.
+    let mut config = engine.load_config();
+    let local_path = config.custom_env.get("MODRINTH_MODPACK")?.strip_prefix("/data/")?.to_string();
+    let archive_path = engine.data_dir.join(&local_path);
+    let manifest = validate_mrpack(&archive_path).ok()?;
+    let dependencies = manifest.get("dependencies")?.as_object()?;
+    let minecraft = dependencies.get("minecraft")?.as_str()?.to_string();
+    let (loader_name, loader_version) = ["neoforge", "forge", "fabric-loader", "quilt-loader"].iter()
+        .find_map(|key| dependencies.get(*key).and_then(Value::as_str).map(|v| ((*key).to_string(), v.to_string())))?;
+    let java_image = java_image_for_minecraft(&minecraft);
+    config.version = minecraft.clone();
+    config.server_type = "MODRINTH".into();
+    config.custom_env.insert("JAVA_IMAGE_TAG".into(), java_image.into());
+    let loader_key = match loader_name.as_str() {
+        "forge" => Some("forge"), "fabric-loader" => Some("fabric"),
+        "quilt-loader" => Some("quilt"), "neoforge" => Some("neoforge"), _ => None
+    };
+    if let Some(key) = loader_key { config.custom_env.insert("MODRINTH_LOADER".into(), key.into()); }
+    engine.save_config(&config);
+
+    let info = serde_json::json!({
+        "name": manifest.get("name").and_then(Value::as_str).unwrap_or("Modpack Modrinth"),
+        "minecraft": minecraft,
+        "loader": {"name": loader_name, "version": loader_version},
+        "java_image": java_image,
+        "filename": archive_path.file_name().and_then(|n| n.to_str()).unwrap_or("modpack.mrpack"),
+        "installed_at": chrono::Utc::now().to_rfc3339(),
+        "migrated": true
+    });
+    let _ = fs::write(&metadata_path, serde_json::to_vec_pretty(&info).ok()?);
+    Some(info)
+}
+
 fn java_image_for_minecraft(version: &str) -> &'static str {
     let mut parts = version.split('.').filter_map(|p| p.parse::<u32>().ok());
     let major = parts.next().unwrap_or(1);
@@ -579,9 +619,8 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
             Err(error) => ("400 Bad Request", "application/json", serde_json::json!({"error":error}).to_string())
         }, Err(error) => ("500 Internal Server Error", "application/json", serde_json::json!({"error":error.to_string()}).to_string()) }
     } else if method == "GET" && target.starts_with("/api/instance") {
+        let modpack = active_modpack_info(&engine);
         let config = engine.load_config();
-        let metadata_path = engine.base_dir.join("active_modpack.json");
-        let modpack = fs::read_to_string(metadata_path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
         ("200 OK", "application/json", serde_json::json!({"config":config,"modpack":modpack}).to_string())
     } else if method == "GET" && target.starts_with("/api/files") {
         let relative = query_value(target, "path");
