@@ -5,7 +5,11 @@ use crate::modpacks::{has_curseforge_api_key as key_exists, save_curseforge_api_
 use serde_json::Value;
 use crate::podman::SharedPodmanEngine;
 use crate::steamos::SteamOSHelper;
+use crate::web_manager::WebManagerInfo;
 use tauri::State;
+
+#[tauri::command]
+pub fn get_web_manager_info() -> Option<WebManagerInfo> { crate::web_manager::info() }
 
 #[tauri::command]
 pub async fn get_status(state: State<'_, SharedPodmanEngine>) -> Result<PodStatus, String> {
