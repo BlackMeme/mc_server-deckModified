@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feature/modpack-browser-world-importer
+      - feature/lan-web-modpack-manager
     paths:
       - 'index.html'
       - 'src/**'
