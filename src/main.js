@@ -448,6 +448,22 @@ elements.btnFixPerms.addEventListener("click", async () => {
   }
 });
 
+// Open the server data directory in the SteamOS file manager.
+const openServerFolderButton = document.getElementById("btn-open-server-folder");
+if (openServerFolderButton) {
+  openServerFolderButton.addEventListener("click", async () => {
+    openServerFolderButton.disabled = true;
+    try {
+      const folder = await invoke("open_server_folder");
+      showToast(`Dossier du serveur ouvert : ${folder}`, "success");
+    } catch (err) {
+      showToast(`Impossible d'ouvrir le dossier : ${err}`, "error");
+    } finally {
+      openServerFolderButton.disabled = false;
+    }
+  });
+}
+
 // Install Shortcuts
 elements.btnInstallShortcuts.addEventListener("click", async () => {
   try {
