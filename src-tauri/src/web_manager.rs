@@ -320,6 +320,87 @@ fn read_data_file(root: &Path, relative: &str) -> Result<Value, String> {
     Ok(serde_json::json!({"path": relative, "content": content, "bytes": metadata.len()}))
 }
 
+async fn modrinth_search(query: &str) -> Result<Value, String> {
+    let query = query.trim();
+    if query.is_empty() || query.len() > 120 { return Err("Saisis un nom de modpack (120 caractères maximum).".into()); }
+    let client = reqwest::Client::builder().user_agent("MCServerDeck/1.0 (Steam Deck modpack browser)").build().map_err(|e| e.to_string())?;
+    let response = client.get("https://api.modrinth.com/v2/search")
+        .query(&[("query", query), ("facets", "[[\"project_type:modpack\"]]"), ("limit", "20")])
+        .send().await.map_err(|e| format!("Modrinth indisponible : {}", e))?;
+    if !response.status().is_success() { return Err(format!("Modrinth a répondu HTTP {}", response.status())); }
+    let data: Value = response.json().await.map_err(|e| format!("Réponse Modrinth invalide : {}", e))?;
+    let hits = data.get("hits").and_then(Value::as_array).cloned().unwrap_or_default();
+    Ok(Value::Array(hits.into_iter().map(|hit| serde_json::json!({
+        "project_id": hit.get("project_id").cloned().unwrap_or(Value::Null),
+        "slug": hit.get("slug").cloned().unwrap_or(Value::Null),
+        "title": hit.get("title").cloned().unwrap_or(Value::Null),
+        "description": hit.get("description").cloned().unwrap_or(Value::Null),
+        "downloads": hit.get("downloads").cloned().unwrap_or(Value::Null),
+        "icon_url": hit.get("icon_url").cloned().unwrap_or(Value::Null)
+    })).collect()))
+}
+
+async fn modrinth_versions(project_id: &str) -> Result<Value, String> {
+    if project_id.is_empty() || !project_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return Err("Identifiant Modrinth invalide".into());
+    }
+    let url = format!("https://api.modrinth.com/v2/project/{}/version", project_id);
+    let response = reqwest::Client::new().get(url).header("User-Agent", "MCServerDeck/1.0").send().await.map_err(|e| e.to_string())?;
+    if !response.status().is_success() { return Err(format!("Modrinth a répondu HTTP {}", response.status())); }
+    let data: Value = response.json().await.map_err(|e| e.to_string())?;
+    let versions = data.as_array().cloned().unwrap_or_default();
+    Ok(Value::Array(versions.into_iter().filter_map(|version| {
+        let files = version.get("files")?.as_array()?;
+        let file = files.iter().find(|f| f.get("filename").and_then(Value::as_str).map(|n| n.to_ascii_lowercase().ends_with(".mrpack")).unwrap_or(false))?;
+        Some(serde_json::json!({
+            "id": version.get("id")?,
+            "version_number": version.get("version_number")?,
+            "name": version.get("name"),
+            "game_versions": version.get("game_versions"),
+            "loaders": version.get("loaders"),
+            "filename": file.get("filename"),
+            "primary": file.get("primary")
+        }))
+    }).collect()))
+}
+
+async fn install_modrinth_version(engine: &SharedPodmanEngine, version_id: &str) -> Result<Value, String> {
+    if version_id.is_empty() || !version_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return Err("Identifiant de version Modrinth invalide".into());
+    }
+    let url = format!("https://api.modrinth.com/v2/version/{}", version_id);
+    let client = reqwest::Client::builder().user_agent("MCServerDeck/1.0 (Steam Deck modpack manager)").build().map_err(|e| e.to_string())?;
+    let response = client.get(url).send().await.map_err(|e| format!("Impossible de récupérer la version Modrinth : {}", e))?;
+    if !response.status().is_success() { return Err(format!("Modrinth a répondu HTTP {}", response.status())); }
+    let version: Value = response.json().await.map_err(|e| e.to_string())?;
+    let files = version.get("files").and_then(Value::as_array).ok_or("Aucun fichier dans cette version Modrinth")?;
+    let file = files.iter().filter(|f| f.get("filename").and_then(Value::as_str).map(|n| n.to_ascii_lowercase().ends_with(".mrpack")).unwrap_or(false))
+        .max_by_key(|f| f.get("primary").and_then(Value::as_bool).unwrap_or(false))
+        .ok_or("Cette version ne propose pas de fichier serveur .mrpack")?;
+    let filename = file.get("filename").and_then(Value::as_str).ok_or("Nom de fichier manquant")?;
+    let download_url = file.get("url").and_then(Value::as_str).ok_or("Lien de téléchargement manquant")?;
+    let parsed = reqwest::Url::parse(download_url).map_err(|e| e.to_string())?;
+    if parsed.scheme() != "https" || parsed.host_str() != Some("cdn.modrinth.com") {
+        return Err("Hôte de téléchargement Modrinth non autorisé".into());
+    }
+    if file.get("size").and_then(Value::as_u64).unwrap_or(0) > MAX_UPLOAD_BYTES {
+        return Err("Le modpack dépasse la limite de 8 Gio".into());
+    }
+    let download = client.get(download_url).send().await.map_err(|e| format!("Téléchargement impossible : {}", e))?;
+    if !download.status().is_success() { return Err(format!("Échec du téléchargement HTTP {}", download.status())); }
+    let bytes = download.bytes().await.map_err(|e| e.to_string())?;
+    if bytes.is_empty() || bytes.len() as u64 > MAX_UPLOAD_BYTES { return Err("Taille du fichier téléchargé invalide".into()); }
+    let inbox = import_inbox();
+    fs::create_dir_all(&inbox).map_err(|e| e.to_string())?;
+    let version_number = version.get("version_number").and_then(Value::as_str).unwrap_or("version");
+    let clean_version = version_number.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect::<String>();
+    let safe_name = format!("modrinth-{}-{}.mrpack", version_id, clean_version);
+    let safe_name = safe_upload_name(&safe_name).ok_or("Nom du fichier Modrinth invalide")?;
+    let destination = inbox.join(&safe_name);
+    fs::write(&destination, &bytes).map_err(|e| format!("Enregistrement du modpack impossible : {}", e))?;
+    install_mrpack(engine, &safe_name).await
+}
+
 fn list_import_files() -> Value {
     let inbox = import_inbox();
     let mut files = Vec::new();
@@ -448,6 +529,27 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
 
     let (status, content_type, body) = if method == "GET" && target == "/" {
         ("200 OK", "text/html; charset=utf-8", PAGE.to_string())
+    } else if method == "GET" && target.starts_with("/api/modrinth/search") {
+        let query = query_value(target, "q");
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime { Ok(rt) => match rt.block_on(modrinth_search(&query)) {
+            Ok(data) => ("200 OK", "application/json", data.to_string()),
+            Err(error) => ("502 Bad Gateway", "application/json", serde_json::json!({"error":error}).to_string())
+        }, Err(error) => ("500 Internal Server Error", "application/json", serde_json::json!({"error":error.to_string()}).to_string()) }
+    } else if method == "GET" && target.starts_with("/api/modrinth/versions") {
+        let project_id = query_value(target, "project_id");
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime { Ok(rt) => match rt.block_on(modrinth_versions(&project_id)) {
+            Ok(data) => ("200 OK", "application/json", data.to_string()),
+            Err(error) => ("502 Bad Gateway", "application/json", serde_json::json!({"error":error}).to_string())
+        }, Err(error) => ("500 Internal Server Error", "application/json", serde_json::json!({"error":error.to_string()}).to_string()) }
+    } else if method == "POST" && target.starts_with("/api/modrinth/install") {
+        let version_id = query_value(target, "version_id");
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime { Ok(rt) => match rt.block_on(install_modrinth_version(&engine, &version_id)) {
+            Ok(data) => ("200 OK", "application/json", data.to_string()),
+            Err(error) => ("400 Bad Request", "application/json", serde_json::json!({"error":error}).to_string())
+        }, Err(error) => ("500 Internal Server Error", "application/json", serde_json::json!({"error":error.to_string()}).to_string()) }
     } else if method == "GET" && target.starts_with("/api/instance") {
         let config = engine.load_config();
         let metadata_path = engine.base_dir.join("active_modpack.json");
