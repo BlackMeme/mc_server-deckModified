@@ -105,6 +105,21 @@ fn validate_mrpack(path: &std::path::Path) -> Result<Value, String> {
     Ok(manifest)
 }
 
+fn java_image_for_minecraft(version: &str) -> &'static str {
+    let mut parts = version.split('.').filter_map(|p| p.parse::<u32>().ok());
+    let major = parts.next().unwrap_or(1);
+    let minor = parts.next().unwrap_or(21);
+    let patch = parts.next().unwrap_or(0);
+    if major != 1 { return "java21"; }
+    match minor {
+        0..=16 => "java8",
+        17 => "java16",
+        18..=20 if minor < 20 || patch <= 4 => "java17",
+        20..=21 => "java21",
+        _ => "java21",
+    }
+}
+
 async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<Value, String> {
     let name = safe_upload_name(filename).filter(|n| n.to_ascii_lowercase().ends_with(".mrpack"))
         .ok_or("Nom de fichier MRPACK invalide")?;
@@ -182,8 +197,10 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
     let old_config = engine.load_config();
     let mut config: ServerConfig = old_config.clone();
     config.server_type = "MODRINTH".into();
-    config.version = "LATEST".into();
+    config.version = minecraft.clone();
     config.crossplay = false;
+    let java_image = java_image_for_minecraft(&minecraft);
+    config.custom_env.insert("JAVA_IMAGE_TAG".into(), java_image.into());
     config.custom_env.insert("MODRINTH_MODPACK".into(), format!("/data/.modpack-imports/{}", name));
     let loader_key = match loader.0.as_str() {
         "forge" => Some("forge"),
@@ -210,11 +227,24 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
         ));
     }
 
-    Ok(serde_json::json!({
-        "message": "Modpack envoyé au moteur serveur. Le téléchargement des dépendances et l'initialisation continuent dans les logs.",
+    let active_metadata = serde_json::json!({
         "name": pack_name,
         "minecraft": minecraft,
         "loader": {"name": loader.0, "version": loader.1},
+        "java_image": java_image,
+        "filename": name,
+        "installed_at": chrono::Utc::now().to_rfc3339()
+    });
+    let metadata_path = engine.base_dir.join("active_modpack.json");
+    fs::write(&metadata_path, serde_json::to_vec_pretty(&active_metadata).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("Modpack déployé mais impossible d'enregistrer ses informations : {}", e))?;
+
+    Ok(serde_json::json!({
+        "message": "Modpack envoyé au moteur serveur. Le téléchargement des dépendances et l'initialisation continuent dans les logs.",
+        "name": active_metadata["name"],
+        "minecraft": active_metadata["minecraft"],
+        "loader": active_metadata["loader"],
+        "java_image": java_image,
         "backup": backup.to_string_lossy(),
         "filename": name
     }))
