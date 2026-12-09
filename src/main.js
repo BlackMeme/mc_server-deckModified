@@ -762,6 +762,42 @@ function resetIdleTimer() {
 });
 
 // ==========================================
+// WORLD ZIP IMPORTER
+// ==========================================
+const worldArchivePath = document.getElementById("world-archive-path");
+const worldImportName = document.getElementById("world-import-name");
+const worldImportButton = document.getElementById("btn-import-world");
+const worldImportStatus = document.getElementById("world-import-status");
+
+if (worldImportButton) {
+  worldImportButton.addEventListener("click", async () => {
+    const archivePath = worldArchivePath.value.trim();
+    const worldName = worldImportName.value.trim() || "world";
+    if (!archivePath) {
+      worldImportStatus.textContent = "Enter the full path to a .zip archive.";
+      return;
+    }
+    if (!archivePath.toLowerCase().endsWith(".zip")) {
+      worldImportStatus.textContent = "Only .zip archives are supported in this version.";
+      return;
+    }
+    if (!window.confirm("The Minecraft server will be stopped. Existing world data with this name will be backed up. Continue?")) return;
+    worldImportButton.disabled = true;
+    worldImportStatus.textContent = "Stopping server and validating world archive…";
+    try {
+      const result = await invoke("import_world", { archivePath, worldName });
+      worldImportStatus.textContent = result + " Start the server again from Dashboard when ready.";
+      showToast("World imported successfully.", "success");
+    } catch (error) {
+      worldImportStatus.textContent = String(error);
+      showToast(String(error), "error");
+    } finally {
+      worldImportButton.disabled = false;
+    }
+  });
+}
+
+// ==========================================
 // MODPACK BROWSER (search stage)
 // ==========================================
 const modpackProvider = document.getElementById("modpack-provider");
