@@ -1,6 +1,8 @@
 use crate::minecraft::fetch_minecraft_versions;
 use crate::models::{MinecraftVersionsResponse, PodStatus, ServerConfig, SystemNetworkInfo};
 use crate::network::{get_system_network_info, try_upnp_forwarding};
+use crate::modpacks::{has_curseforge_api_key as key_exists, save_curseforge_api_key as store_key, search_modpacks as search_packs};
+use serde_json::Value;
 use crate::podman::SharedPodmanEngine;
 use crate::steamos::SteamOSHelper;
 use tauri::State;
@@ -86,4 +88,24 @@ pub fn save_config(
 #[tauri::command]
 pub fn install_shortcuts() -> Result<String, String> {
     SteamOSHelper::install_desktop_shortcuts(None)
+}
+
+#[tauri::command]
+pub async fn search_modpacks(
+    provider: String,
+    query: String,
+    game_version: Option<String>,
+    loader: Option<String>,
+) -> Result<Value, String> {
+    search_packs(&provider, &query, game_version, loader).await
+}
+
+#[tauri::command]
+pub fn save_curseforge_api_key(key: String) -> Result<(), String> {
+    store_key(&key)
+}
+
+#[tauri::command]
+pub fn has_curseforge_api_key() -> bool {
+    key_exists()
 }
