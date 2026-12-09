@@ -1,4 +1,4 @@
-name: Steam Deck Flatpak
+name: Steam Deck Flatpak # Rebuild after Modrinth installer updates
 
 on:
   workflow_dispatch:
