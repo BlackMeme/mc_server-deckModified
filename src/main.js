@@ -893,6 +893,31 @@ if (curseforgeApiInput) {
   });
 }
 
+async function loadWebManagerInfo() {
+  const status = document.getElementById("web-manager-status");
+  try {
+    const info = await invoke("get_web_manager_info");
+    if (!info || !info.running) throw new Error("Serveur web non démarré");
+    document.getElementById("web-manager-url").textContent = info.url;
+    document.getElementById("web-manager-token").textContent = info.token;
+    status.textContent = "En ligne";
+    status.className = "badge badge-green";
+    document.getElementById("btn-copy-web-url").onclick = async () => {
+      await navigator.clipboard.writeText(info.url);
+      showToast("Adresse web copiée", "success");
+    };
+    document.getElementById("btn-copy-web-token").onclick = async () => {
+      await navigator.clipboard.writeText(info.token);
+      showToast("Jeton d'accès copié", "success");
+    };
+  } catch (error) {
+    status.textContent = "Hors ligne";
+    status.className = "badge badge-red";
+    document.getElementById("web-manager-url").textContent = String(error);
+    document.getElementById("web-manager-token").textContent = "—";
+  }
+}
+
 // ==========================================
 // INITIALIZATION
 // ==========================================
@@ -911,6 +936,7 @@ async function init() {
 
   resetIdleTimer();
   await loadConfigData();
+  await loadWebManagerInfo();
   await refreshCurseForgeKeyStatus();
   await loadMinecraftVersions();
   await loadNetworkInfo();
