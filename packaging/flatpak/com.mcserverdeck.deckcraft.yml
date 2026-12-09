@@ -21,10 +21,10 @@ modules:
       - install -Dm644 com.mcserverdeck.deckcraft.metainfo.xml /app/share/metainfo/com.mcserverdeck.deckcraft.metainfo.xml
     sources:
       - type: file
-        path: ../../build-output/mc-server-deck
+        path: build-output/mc-server-deck
         dest-filename: mc-server-deck
       - type: file
-        path: ../../assets/icon.png
+        path: build-output/icon.png
         dest-filename: icon.png
       - type: file
         path: com.mcserverdeck.deckcraft.desktop
