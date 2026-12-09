@@ -9,8 +9,8 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri
-  - --filesystem=home/minecraft-server:create
-  - --filesystem=home/Downloads:ro
+  - --filesystem=~/minecraft-server:create
+  - --filesystem=~/Downloads:ro
   - --filesystem=xdg-desktop:create
   - --filesystem=xdg-data/applications:create
   - --talk-name=org.freedesktop.Flatpak
