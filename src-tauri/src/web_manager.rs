@@ -43,12 +43,13 @@ pub fn start(engine: SharedPodmanEngine) -> Result<WebManagerInfo, String> {
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let info = WebManagerInfo { url: format!("http://{}:{}", ip, WEB_PORT), token, running: true };
     let _ = WEB_INFO.set(info.clone());
+    let thread_token = info.token.clone();
     thread::Builder::new().name("mcdeck-web".into()).spawn(move || {
         loop {
             match listener.accept() {
                 Ok((mut stream, peer)) => {
                     let engine = engine.clone();
-                    let secret = info.token.clone();
+                    let secret = thread_token.clone();
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
                     let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
                     let mut buf = [0u8; 8192];
