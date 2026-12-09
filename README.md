@@ -54,35 +54,33 @@ The application manages a single rootless user-space Pod named `mc-pod` mapping:
 
 ---
 
-## 🚀 Installation on Steam Deck
+## 🚀 Installation on Steam Deck (SteamOS-safe)
 
-### Step 1: Switch to Desktop Mode
-1. Press the physical **STEAM** button on your Steam Deck.
-2. Go to **Power** -> **Switch to Desktop**.
+The recommended package is a **Flatpak bundle**. It installs for your user and does not unlock SteamOS, use `sudo`, run `pacman`, or alter the read-only system image.
 
-### Step 2: Clone and Run Installer
-Open **Konsole** (SteamOS terminal) and run:
+### One-click installation
+
+1. Download `MC-Server-Deck.flatpak` from the latest successful **Steam Deck Flatpak** GitHub Actions artifact (or a published Release).
+2. In Desktop Mode, open the downloaded `.flatpak` file with Discover / Software Install.
+3. Confirm installation. Flatpak downloads the required runtime if needed.
+4. Launch **MC Server Deck** from the Applications menu.
+5. To use it in Gaming Mode, open Steam in Desktop Mode and choose **Games → Add a Non-Steam Game**.
+
+If Discover does not offer to open the bundle, use Konsole in the download folder:
 
 ```bash
-git clone https://github.com/MOtaMore/mc_server-deck.git
-cd mc_server-deck
-chmod +x install.sh
-./install.sh
+flatpak install --user --bundle ./MC-Server-Deck.flatpak
 ```
 
-The script will install the optimized pre-compiled Linux binary and create desktop shortcuts in both `~/Desktop/MC-Server-Deck.desktop` and your SteamOS application launcher.
+The optional `install.sh` helper accepts the bundle path and runs the same user-only installation. It never uses sudo or pacman.
 
----
+### Flatpak and Podman
 
-## 🎮 Add to Steam (Gaming Mode)
+The graphical application runs in the Flatpak runtime. Podman commands are delegated to the SteamOS host through `flatpak-spawn --host`; no privileged daemon or root access is requested. The application needs access to the user's home directory so it can manage the existing `~/minecraft-server` data.
 
-1. In Desktop Mode, open the **Steam** desktop client.
-2. In the top menu, click **Games** -> **Add a Non-Steam Game to My Library...**.
-3. Select **MC Server-Deck** (or browse to `~/.local/share/mc-server-deck/mc-server-deck`).
-4. Click **Add Selected Programs**.
-5. Switch back to **Gaming Mode**. The application is ready to launch with full 1280x800 touch screen and controller support!
+### Build artifacts
 
----
+GitHub Actions builds the SteamOS bundle automatically when relevant source files change on the development branch. A workflow artifact is temporary; a GitHub Release is the preferred way to distribute stable versions.
 
 ## 📄 License
 
