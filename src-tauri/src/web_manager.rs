@@ -1,9 +1,10 @@
 use crate::podman::SharedPodmanEngine;
 use serde::Serialize;
 use serde_json::Value;
-use std::{fs, io::{Read, Write}, net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener}, path::PathBuf, sync::{Arc, OnceLock}, thread, time::Duration};
+use std::{fs, io::{BufRead, BufReader, Read, Write}, net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream}, path::PathBuf, sync::OnceLock, thread, time::Duration};
 
 const WEB_PORT: u16 = 8787;
+const MAX_UPLOAD_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 static WEB_INFO: OnceLock<WebManagerInfo> = OnceLock::new();
 const PAGE: &str = include_str!("../../web/index.html");
 
@@ -34,6 +35,133 @@ fn load_or_create_token() -> Result<String, String> {
     Ok(token)
 }
 
+fn response(stream: &mut TcpStream, status: &str, content_type: &str, body: &str) {
+    let header = format!("HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\n\r\n", status, content_type, body.as_bytes().len());
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(body.as_bytes());
+}
+
+fn safe_upload_name(raw: &str) -> Option<String> {
+    let name = raw.trim();
+    if name.is_empty() || name.len() > 180 || name == "." || name == ".." { return None; }
+    if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-') { return None; }
+    let lower = name.to_ascii_lowercase();
+    if ![ ".mrpack", ".zip", ".rar" ].iter().any(|ext| lower.ends_with(ext)) { return None; }
+    Some(name.to_string())
+}
+
+fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEngine, secret: &str) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+    let mut reader = BufReader::new(&mut stream);
+    let mut request_line = String::new();
+    if reader.read_line(&mut request_line).is_err() || request_line.is_empty() { return; }
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let target = parts.next().unwrap_or("/");
+    let mut content_length = 0u64;
+    let mut auth = String::new();
+    let mut upload_name = String::new();
+    let mut header_count = 0usize;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).is_err() { return; }
+        if line == "\r\n" || line == "\n" || line.is_empty() { break; }
+        header_count += line.len();
+        if header_count > 16 * 1024 { return; }
+        if let Some((key, value)) = line.split_once(':') {
+            match key.trim().to_ascii_lowercase().as_str() {
+                "content-length" => content_length = value.trim().parse().unwrap_or(u64::MAX),
+                "authorization" => auth = value.trim().to_string(),
+                "x-upload-filename" => upload_name = value.trim().to_string(),
+                _ => {}
+            }
+        }
+    }
+    drop(reader);
+
+    let local_peer = peer.ip().is_loopback() || match peer.ip() { IpAddr::V4(v) => v.is_private() || v.is_link_local(), IpAddr::V6(v) => v.is_loopback() || v.is_unique_local() };
+    if !local_peer { response(&mut stream, "403 Forbidden", "text/plain", "LAN only"); return; }
+    if target.starts_with("/api/") && auth != format!("Bearer {}", secret) {
+        response(&mut stream, "401 Unauthorized", "application/json", "{\"error\":\"Unauthorized\"}"); return;
+    }
+
+    if method == "PUT" && target == "/api/upload" {
+        if content_length == 0 || content_length > MAX_UPLOAD_BYTES {
+            response(&mut stream, "413 Payload Too Large", "application/json", "{\"error\":\"Fichier vide ou supérieur à 8 Gio\"}"); return;
+        }
+        let Some(name) = safe_upload_name(&upload_name) else {
+            response(&mut stream, "400 Bad Request", "application/json", "{\"error\":\"Nom ou extension invalide. Formats acceptés : .mrpack, .zip, .rar\"}"); return;
+        };
+        let inbox = dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("minecraft-server").join("imports").join("inbox");
+        if let Err(e) = fs::create_dir_all(&inbox) {
+            response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible de préparer le dossier d'import : {}",e)}).to_string()); return;
+        }
+        let destination = inbox.join(&name);
+        if destination.exists() {
+            response(&mut stream, "409 Conflict", "application/json", "{\"error\":\"Un fichier portant ce nom existe déjà dans la boîte d'import\"}"); return;
+        }
+        let temp = inbox.join(format!(".{}.{}.part", name, std::process::id()));
+        let mut output = match fs::OpenOptions::new().write(true).create_new(true).open(&temp) {
+            Ok(f) => f,
+            Err(e) => { response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible de créer le fichier temporaire : {}",e)}).to_string()); return; }
+        };
+        let mut remaining = content_length;
+        let mut buffer = [0u8; 64 * 1024];
+        let mut failed = None;
+        while remaining > 0 {
+            let take = std::cmp::min(remaining, buffer.len() as u64) as usize;
+            match stream.read(&mut buffer[..take]) {
+                Ok(0) => { failed = Some("Connexion interrompue avant la fin du transfert".to_string()); break; }
+                Ok(n) => {
+                    if let Err(e) = output.write_all(&buffer[..n]) { failed = Some(e.to_string()); break; }
+                    remaining -= n as u64;
+                }
+                Err(e) => { failed = Some(e.to_string()); break; }
+            }
+        }
+        if let Some(error) = failed {
+            drop(output); let _ = fs::remove_file(&temp);
+            response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()); return;
+        }
+        if let Err(e) = output.flush() {
+            drop(output); let _ = fs::remove_file(&temp);
+            response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":e.to_string()}).to_string()); return;
+        }
+        drop(output);
+        if let Err(e) = fs::rename(&temp, &destination) {
+            let _ = fs::remove_file(&temp);
+            response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible de finaliser le transfert : {}",e)}).to_string()); return;
+        }
+        #[cfg(unix)] {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&destination, fs::Permissions::from_mode(0o660));
+        }
+        response(&mut stream, "201 Created", "application/json", &serde_json::json!({"message":"Fichier reçu", "filename":name, "bytes":content_length, "path":destination.to_string_lossy()}).to_string());
+        return;
+    }
+
+    let (status, content_type, body) = if method == "GET" && target == "/" {
+        ("200 OK", "text/html; charset=utf-8", PAGE.to_string())
+    } else if method == "GET" && target == "/api/status" {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime { Ok(rt) => { let s = rt.block_on(engine.get_pod_status_detailed()); ("200 OK", "application/json", serde_json::to_string(&s).unwrap_or_else(|_| "{}".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
+    } else if method == "GET" && target == "/api/metrics" {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime { Ok(rt) => { let m = rt.block_on(collect_metrics(&engine)); ("200 OK", "application/json", serde_json::to_string(&m).unwrap_or_else(|_| "{}".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
+    } else if method == "GET" && target == "/api/logs" {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime { Ok(rt) => { let logs = rt.block_on(engine.get_server_logs(100)).unwrap_or_default(); ("200 OK", "application/json", serde_json::to_string(&logs).unwrap_or_else(|_| "null".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
+    } else if method == "POST" && ["/api/start", "/api/stop", "/api/restart"].contains(&target) {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime {
+            Ok(rt) => { let result = rt.block_on(async { match target { "/api/start" => engine.start_pod().await, "/api/stop" => engine.stop_pod().await, _ => engine.restart_pod().await } }); match result { Ok(message) => ("200 OK", "application/json", serde_json::json!({"message":message}).to_string()), Err(e) => ("500 Internal Server Error", "application/json", serde_json::json!({"error":e}).to_string()) } },
+            Err(e) => ("500 Internal Server Error", "text/plain", e.to_string())
+        }
+    } else { ("404 Not Found", "text/plain", "Not found".into()) };
+    response(&mut stream, status, content_type, &body);
+}
+
 pub fn start(engine: SharedPodmanEngine) -> Result<WebManagerInfo, String> {
     if let Some(info) = WEB_INFO.get() { return Ok(info.clone()); }
     let ip = crate::network::get_local_ip().ok_or("Impossible de détecter l'adresse IP locale")?;
@@ -48,47 +176,10 @@ pub fn start(engine: SharedPodmanEngine) -> Result<WebManagerInfo, String> {
     thread::Builder::new().name("mcdeck-web".into()).spawn(move || {
         loop {
             match listener.accept() {
-                Ok((mut stream, peer)) => {
+                Ok((stream, peer)) => {
                     let engine = engine.clone();
                     let secret = thread_token.clone();
-                    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
-                    let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
-                    let mut buf = [0u8; 8192];
-                    let n = match stream.read(&mut buf) { Ok(n) => n, Err(_) => continue };
-                    if n == 0 { continue; }
-                    let request = String::from_utf8_lossy(&buf[..n]).to_string();
-                    let first = request.lines().next().unwrap_or("");
-                    let mut parts = first.split_whitespace();
-                    let method = parts.next().unwrap_or("");
-                    let path = parts.next().unwrap_or("/");
-                    let auth_ok = request.lines().find(|l| l.to_ascii_lowercase().starts_with("authorization:"))
-                        .map(|l| l.trim().strip_prefix("Authorization:").or_else(|| l.trim().strip_prefix("authorization:")).unwrap_or("").trim() == format!("Bearer {}", secret))
-                        .unwrap_or(false);
-                    let local_peer = peer.ip().is_loopback() || match peer.ip() { IpAddr::V4(v) => v.is_private() || v.is_link_local(), IpAddr::V6(v) => v.is_loopback() || v.is_unique_local() };
-                    let (status, content_type, body) = if !local_peer {
-                        ("403 Forbidden", "text/plain", "LAN only".to_string())
-                    } else if method == "GET" && path == "/" {
-                        ("200 OK", "text/html; charset=utf-8", PAGE.to_string())
-                    } else if path.starts_with("/api/") && !auth_ok {
-                        ("401 Unauthorized", "application/json", "{\"error\":\"Unauthorized\"}".into())
-                    } else if method == "GET" && path == "/api/status" {
-                        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
-                        match runtime { Ok(rt) => { let s = rt.block_on(engine.get_pod_status_detailed()); ("200 OK", "application/json", serde_json::to_string(&s).unwrap_or_else(|_| "{}".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
-                    } else if method == "GET" && path == "/api/metrics" {
-                        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
-                        match runtime { Ok(rt) => { let m = rt.block_on(collect_metrics(&engine)); ("200 OK", "application/json", serde_json::to_string(&m).unwrap_or_else(|_| "{}".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
-                    } else if method == "GET" && path == "/api/logs" {
-                        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
-                        match runtime { Ok(rt) => { let logs = rt.block_on(engine.get_server_logs(100)).unwrap_or_default(); ("200 OK", "application/json", serde_json::to_string(&logs).unwrap_or_else(|_| "null".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
-                    } else if method == "POST" && ["/api/start", "/api/stop", "/api/restart"].contains(&path) {
-                        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
-                        match runtime {
-                            Ok(rt) => { let result = rt.block_on(async { match path { "/api/start" => engine.start_pod().await, "/api/stop" => engine.stop_pod().await, _ => engine.restart_pod().await } }); match result { Ok(message) => ("200 OK", "application/json", serde_json::json!({"message":message}).to_string()), Err(e) => ("500 Internal Server Error", "application/json", serde_json::json!({"error":e}).to_string()) } },
-                            Err(e) => ("500 Internal Server Error", "text/plain", e.to_string())
-                        }
-                    } else { ("404 Not Found", "text/plain", "Not found".into()) };
-                    let response = format!("HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\n\r\n{}", status, content_type, body.len(), body);
-                    let _ = stream.write_all(response.as_bytes());
+                    let _ = thread::Builder::new().name("mcdeck-web-client".into()).spawn(move || handle_client(stream, peer, engine, &secret));
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(100)),
                 Err(_) => thread::sleep(Duration::from_millis(500)),
@@ -97,7 +188,6 @@ pub fn start(engine: SharedPodmanEngine) -> Result<WebManagerInfo, String> {
     }).map_err(|e| e.to_string())?;
     Ok(info)
 }
-
 
 #[derive(Serialize)]
 struct Metrics {
