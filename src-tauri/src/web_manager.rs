@@ -386,10 +386,11 @@ async fn install_modrinth_version(engine: &SharedPodmanEngine, version_id: &str)
     if file.get("size").and_then(Value::as_u64).unwrap_or(0) > MAX_UPLOAD_BYTES {
         return Err("Le modpack dépasse la limite de 8 Gio".into());
     }
-    let download = client.get(download_url).send().await.map_err(|e| format!("Téléchargement impossible : {}", e))?;
+    let mut download = client.get(download_url).send().await.map_err(|e| format!("Téléchargement impossible : {}", e))?;
     if !download.status().is_success() { return Err(format!("Échec du téléchargement HTTP {}", download.status())); }
-    let bytes = download.bytes().await.map_err(|e| e.to_string())?;
-    if bytes.is_empty() || bytes.len() as u64 > MAX_UPLOAD_BYTES { return Err("Taille du fichier téléchargé invalide".into()); }
+    if download.content_length().map(|n| n > MAX_UPLOAD_BYTES).unwrap_or(false) {
+        return Err("Le modpack dépasse la limite de 8 Gio".into());
+    }
     let inbox = import_inbox();
     fs::create_dir_all(&inbox).map_err(|e| e.to_string())?;
     let version_number = version.get("version_number").and_then(Value::as_str).unwrap_or("version");
@@ -397,7 +398,34 @@ async fn install_modrinth_version(engine: &SharedPodmanEngine, version_id: &str)
     let safe_name = format!("modrinth-{}-{}.mrpack", version_id, clean_version);
     let safe_name = safe_upload_name(&safe_name).ok_or("Nom du fichier Modrinth invalide")?;
     let destination = inbox.join(&safe_name);
-    fs::write(&destination, &bytes).map_err(|e| format!("Enregistrement du modpack impossible : {}", e))?;
+    let temporary = inbox.join(format!(".{}.{}.part", safe_name, std::process::id()));
+    let mut output = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)
+        .map_err(|e| format!("Création du fichier temporaire impossible : {}", e))?;
+    let mut total = 0u64;
+    while let Some(chunk) = download.chunk().await.map_err(|e| {
+        let _ = fs::remove_file(&temporary);
+        format!("Téléchargement interrompu : {}", e)
+    })? {
+        total = total.saturating_add(chunk.len() as u64);
+        if total > MAX_UPLOAD_BYTES {
+            drop(output); let _ = fs::remove_file(&temporary);
+            return Err("Le modpack dépasse la limite de 8 Gio".into());
+        }
+        if let Err(error) = output.write_all(&chunk) {
+            drop(output); let _ = fs::remove_file(&temporary);
+            return Err(format!("Écriture du modpack impossible : {}", error));
+        }
+    }
+    if total == 0 {
+        drop(output); let _ = fs::remove_file(&temporary);
+        return Err("Le fichier téléchargé est vide".into());
+    }
+    output.flush().map_err(|e| e.to_string())?;
+    drop(output);
+    fs::rename(&temporary, &destination).map_err(|e| {
+        let _ = fs::remove_file(&temporary);
+        format!("Finalisation du téléchargement impossible : {}", e)
+    })?;
     install_mrpack(engine, &safe_name).await
 }
 
