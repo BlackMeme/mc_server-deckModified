@@ -1,0 +1,32 @@
+app-id: com.mcserverdeck.deckcraft
+runtime: org.gnome.Platform
+runtime-version: '48'
+sdk: org.gnome.Sdk
+command: mc-server-deck
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=home
+  - --talk-name=org.freedesktop.Flatpak
+modules:
+  - name: mc-server-deck
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 mc-server-deck /app/bin/mc-server-deck
+      - install -Dm644 icon.png /app/share/icons/hicolor/512x512/apps/com.mcserverdeck.deckcraft.png
+      - install -Dm644 com.mcserverdeck.deckcraft.desktop /app/share/applications/com.mcserverdeck.deckcraft.desktop
+      - install -Dm644 com.mcserverdeck.deckcraft.metainfo.xml /app/share/metainfo/com.mcserverdeck.deckcraft.metainfo.xml
+    sources:
+      - type: file
+        path: ../../build-output/mc-server-deck
+        dest-filename: mc-server-deck
+      - type: file
+        path: ../../assets/icon.png
+        dest-filename: icon.png
+      - type: file
+        path: com.mcserverdeck.deckcraft.desktop
+      - type: file
+        path: com.mcserverdeck.deckcraft.metainfo.xml
