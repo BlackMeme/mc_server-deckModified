@@ -487,6 +487,42 @@ fn list_import_files() -> Value {
     Value::Array(files)
 }
 
+fn connection_diagnostic(engine: &SharedPodmanEngine) -> Value {
+    let (server_state, sftp_state) = {
+        let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            Ok(rt) => rt,
+            Err(e) => return serde_json::json!({"ready":false,"error":e.to_string()}),
+        };
+        let status = runtime.block_on(engine.get_pod_status_detailed());
+        (
+            status.containers.get("mc-server").map(|c| c.status.clone()).unwrap_or_else(|| "absent".into()),
+            status.containers.get("mc-ssh").map(|c| c.status.clone()).unwrap_or_else(|| "absent".into())
+        )
+    };
+    let address = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 25565);
+    let tcp_reachable = TcpStream::connect_timeout(&address, Duration::from_millis(900)).is_ok();
+    let running = server_state.eq_ignore_ascii_case("running");
+    let ready = running && tcp_reachable;
+    let message = if ready {
+        "Le serveur accepte les connexions TCP sur le port 25565 depuis le Steam Deck. Le test ne garantit pas encore l'accessibilité depuis un autre appareil."
+    } else if !running {
+        "Le conteneur Minecraft n'est pas en cours d'exécution. Démarre-le puis consulte les logs."
+    } else {
+        "Le conteneur tourne, mais le port TCP 25565 ne répond pas encore localement. Le serveur est peut-être encore en chargement ou a rencontré une erreur."
+    };
+    serde_json::json!({
+        "ready": ready,
+        "container_status": server_state,
+        "tcp_port": 25565,
+        "tcp_reachable_from_deck": tcp_reachable,
+        "sftp_status": sftp_state,
+        "sftp_port": 2222,
+        "message": message,
+        "bedrock_udp_note": "Le test UDP 19132 ne peut pas confirmer une session Bedrock complète.",
+        "checked_at": chrono::Local::now().format("%H:%M:%S").to_string()
+    })
+}
+
 fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEngine, secret: &str) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
@@ -637,6 +673,8 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
     } else if method == "GET" && target == "/api/status" {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
         match runtime { Ok(rt) => { let s = rt.block_on(engine.get_pod_status_detailed()); ("200 OK", "application/json", serde_json::to_string(&s).unwrap_or_else(|_| "{}".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
+    } else if method == "GET" && target == "/api/diagnostic" {
+        ("200 OK", "application/json", connection_diagnostic(&engine).to_string())
     } else if method == "GET" && target == "/api/metrics" {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
         match runtime { Ok(rt) => { let m = rt.block_on(collect_metrics(&engine)); ("200 OK", "application/json", serde_json::to_string(&m).unwrap_or_else(|_| "{}".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
