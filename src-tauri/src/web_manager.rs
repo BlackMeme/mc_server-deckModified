@@ -1,4 +1,5 @@
 use crate::podman::SharedPodmanEngine;
+use crate::models::ServerConfig;
 use serde::Serialize;
 use serde_json::Value;
 use std::{fs, io::{BufRead, BufReader, Read, Write}, net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream}, path::PathBuf, sync::OnceLock, thread, time::Duration};
@@ -48,6 +49,131 @@ fn safe_upload_name(raw: &str) -> Option<String> {
     let lower = name.to_ascii_lowercase();
     if ![ ".mrpack", ".zip", ".rar" ].iter().any(|ext| lower.ends_with(ext)) { return None; }
     Some(name.to_string())
+}
+
+fn import_inbox() -> PathBuf {
+    dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("minecraft-server").join("imports").join("inbox")
+}
+
+fn validate_mrpack(path: &std::path::Path) -> Result<Value, String> {
+    let file = fs::File::open(path).map_err(|e| format!("Impossible d'ouvrir le modpack : {}", e))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Archive MRPACK invalide : {}", e))?;
+    if archive.len() > 20000 { return Err("Archive refusée : trop de fichiers".into()); }
+    let mut index = archive.by_name("modrinth.index.json")
+        .map_err(|_| "Ce fichier ne contient pas modrinth.index.json : ce n'est pas un .mrpack valide".to_string())?;
+    if index.size() > 4 * 1024 * 1024 { return Err("Manifeste du modpack trop volumineux".into()); }
+    let mut raw = String::new();
+    index.read_to_string(&mut raw).map_err(|e| format!("Lecture du manifeste impossible : {}", e))?;
+    let manifest: Value = serde_json::from_str(&raw).map_err(|e| format!("Manifeste Modrinth invalide : {}", e))?;
+    if manifest.get("formatVersion").and_then(Value::as_u64) != Some(1)
+        || manifest.get("game").and_then(Value::as_str) != Some("minecraft") {
+        return Err("Format MRPACK non pris en charge (Minecraft formatVersion 1 requis)".into());
+    }
+    let dependencies = manifest.get("dependencies").and_then(Value::as_object)
+        .ok_or("Le manifeste ne contient pas les dépendances Minecraft")?;
+    if !dependencies.contains_key("minecraft") {
+        return Err("Version Minecraft absente du manifeste".into());
+    }
+    if !["neoforge", "forge", "fabric-loader", "quilt-loader"].iter().any(|key| dependencies.contains_key(*key)) {
+        return Err("Loader absent ou non pris en charge. Loader attendu : NeoForge, Forge, Fabric ou Quilt.".into());
+    }
+    let files = manifest.get("files").and_then(Value::as_array)
+        .ok_or("Liste des fichiers du modpack invalide")?;
+    if files.len() > 20000 { return Err("Le modpack contient trop de fichiers référencés".into()); }
+    for entry in files {
+        let path = entry.get("path").and_then(Value::as_str).ok_or("Chemin de fichier manquant dans le manifeste")?;
+        if path.is_empty() || path.starts_with('/') || path.chars().any(|ch| ch == char::from(92))
+            || path.split('/').any(|part| part == ".." || part == "." || part.is_empty())
+            || path.as_bytes().get(1) == Some(&b':') {
+            return Err(format!("Chemin dangereux détecté dans le modpack : {}", path));
+        }
+    }
+    Ok(manifest)
+}
+
+async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<Value, String> {
+    let name = safe_upload_name(filename).filter(|n| n.to_ascii_lowercase().ends_with(".mrpack"))
+        .ok_or("Nom de fichier MRPACK invalide")?;
+    let source = import_inbox().join(&name);
+    if !source.is_file() { return Err("Fichier introuvable dans la boîte d'import".into()); }
+    let manifest = validate_mrpack(&source)?;
+    let pack_name = manifest.get("name").and_then(Value::as_str).unwrap_or("Modpack Minecraft").to_string();
+    let dependencies = manifest.get("dependencies").and_then(Value::as_object).unwrap();
+    let minecraft = dependencies.get("minecraft").and_then(Value::as_str).unwrap_or("inconnu").to_string();
+    let loader = ["neoforge", "forge", "fabric-loader", "quilt-loader"].iter()
+        .find_map(|key| dependencies.get(*key).and_then(Value::as_str).map(|v| ((*key).to_string(), v.to_string())))
+        .ok_or("Loader manquant")?;
+
+    let status = engine.get_pod_status_detailed().await;
+    let running = status.containers.get("mc-server").map(|c| c.status.eq_ignore_ascii_case("running")).unwrap_or(false);
+    if running {
+        engine.stop_pod().await.map_err(|e| format!("Arrêt propre du serveur impossible : {}", e))?;
+    }
+
+    let old_config = engine.load_config();
+    let backup_root = engine.base_dir.join("backups");
+    fs::create_dir_all(&backup_root).map_err(|e| format!("Création du dossier de sauvegarde impossible : {}", e))?;
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let backup = backup_root.join(format!("before-modrinth-{}", stamp));
+    if engine.data_dir.exists() {
+        fs::rename(&engine.data_dir, &backup)
+            .map_err(|e| format!("Impossible de sauvegarder le serveur actuel (aucun fichier n'a été remplacé) : {}", e))?;
+    }
+    if let Err(e) = fs::create_dir_all(&engine.data_dir) {
+        if backup.exists() { let _ = fs::rename(&backup, &engine.data_dir); }
+        return Err(format!("Création du nouveau dossier serveur impossible : {}", e));
+    }
+    let pack_dir = engine.data_dir.join(".modpack-imports");
+    if let Err(e) = fs::create_dir_all(&pack_dir).and_then(|_| fs::copy(&source, pack_dir.join(&name)).map(|_| ())) {
+        let _ = fs::remove_dir_all(&engine.data_dir);
+        if backup.exists() { let _ = fs::rename(&backup, &engine.data_dir); }
+        return Err(format!("Copie du modpack vers le serveur impossible : {}", e));
+    }
+
+    let mut config: ServerConfig = old_config.clone();
+    config.server_type = "MODRINTH".into();
+    config.version = "LATEST".into();
+    config.crossplay = false;
+    config.custom_env.insert("MODRINTH_MODPACK".into(), format!("/data/.modpack-imports/{}", name));
+    let deployment = engine.deploy_server(config).await;
+    if let Err(error) = deployment {
+        let _ = engine.stop_pod().await;
+        let _ = fs::remove_dir_all(&engine.data_dir);
+        let restore = if backup.exists() { fs::rename(&backup, &engine.data_dir) } else { Ok(()) };
+        let rollback = engine.deploy_server(old_config).await;
+        return Err(format!(
+            "Installation du modpack impossible : {}. Restauration des données : {}. Redéploiement précédent : {}",
+            error,
+            if restore.is_ok() { "OK" } else { "échec" },
+            if rollback.is_ok() { "OK" } else { "échec" }
+        ));
+    }
+    Ok(serde_json::json!({
+        "message": "Modpack envoyé au moteur serveur. Le téléchargement des dépendances et l'initialisation continuent dans les logs.",
+        "name": pack_name,
+        "minecraft": minecraft,
+        "loader": {"name": loader.0, "version": loader.1},
+        "backup": backup.to_string_lossy(),
+        "filename": name
+    }))
+}
+
+fn list_import_files() -> Value {
+    let inbox = import_inbox();
+    let mut files = Vec::new();
+    if let Ok(entries) = fs::read_dir(inbox) {
+        for entry in entries.flatten() {
+            if let Ok(meta) = entry.metadata() {
+                if meta.is_file() {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if safe_upload_name(&name).is_some() {
+                        files.push(serde_json::json!({"filename": name, "bytes": meta.len()}));
+                    }
+                }
+            }
+        }
+    }
+    Value::Array(files)
 }
 
 fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEngine, secret: &str) {
@@ -138,6 +264,23 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
             let _ = fs::set_permissions(&destination, fs::Permissions::from_mode(0o660));
         }
         response(&mut stream, "201 Created", "application/json", &serde_json::json!({"message":"Fichier reçu", "filename":name, "bytes":content_length, "path":destination.to_string_lossy()}).to_string());
+        return;
+    }
+
+    if method == "GET" && target == "/api/imports" {
+        response(&mut stream, "200 OK", "application/json", &list_import_files().to_string());
+        return;
+    }
+    if method == "POST" && target.starts_with("/api/install-mrpack?filename=") {
+        let filename = target.split_once('=').map(|(_, v)| v).unwrap_or("");
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime {
+            Ok(rt) => match rt.block_on(install_mrpack(&engine, filename)) {
+                Ok(data) => response(&mut stream, "200 OK", "application/json", &data.to_string()),
+                Err(error) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()),
+            },
+            Err(error) => response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error.to_string()}).to_string()),
+        }
         return;
     }
 
