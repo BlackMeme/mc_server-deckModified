@@ -192,10 +192,8 @@ async function refreshStatus() {
 
 async function refreshActiveModpackInfo() {
   try {
-    const [config, modpack] = await Promise.all([
-      invoke("load_config"),
-      invoke("get_active_modpack_info")
-    ]);
+    const modpack = await invoke("get_active_modpack_info");
+    const config = await invoke("load_config");
     if (modpack) {
       elements.dashboardVersionVal.textContent = `${modpack.minecraft || config.version} (Modrinth)`;
       elements.dashboardLoaderVal.textContent = `${modpack.loader?.name || "Auto"} ${modpack.loader?.version || ""}`.trim();
