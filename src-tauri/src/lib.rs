@@ -6,6 +6,7 @@ pub mod modpacks;
 pub mod worlds;
 pub mod podman;
 pub mod steamos;
+pub mod web_manager;
 
 use podman::{PodmanEngine, SharedPodmanEngine};
 use std::sync::Arc;
@@ -13,6 +14,8 @@ use std::sync::Arc;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let podman_engine: SharedPodmanEngine = Arc::new(PodmanEngine::new());
+    // Le tableau de bord LAN démarre indépendamment de la fenêtre Tauri.
+    if let Err(error) = web_manager::start(podman_engine.clone()) { log::warn!("Web manager LAN non démarré: {}", error); }
 
     tauri::Builder::default()
         .manage(podman_engine)
@@ -23,6 +26,7 @@ pub fn run() {
         )
         .invoke_handler(tauri::generate_handler![
             commands::get_status,
+            commands::get_web_manager_info,
             commands::deploy_server,
             commands::start_server,
             commands::stop_server,
