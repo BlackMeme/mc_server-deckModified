@@ -141,39 +141,31 @@ impl PodmanEngine {
         let mut desync_reason: Option<String> = None;
         let mut pod_status_str = "Unknown".to_string();
 
-        if let Ok(json_val) = serde_json::from_str::<Value>(&out) {
-            if let Some(status) = json_val.get("State").and_then(|s| s.as_str()) {
-                pod_status_str = status.to_string();
-            } else if let Some(status) = json_val.get("Status").and_then(|s| s.as_str()) {
+        if let Ok(parsed) = serde_json::from_str::<Value>(&out) {
+            // Podman puede devolver el objeto de inspección directamente o dentro de un array.
+            let json_val = parsed.as_array().and_then(|items| items.first()).unwrap_or(&parsed);
+            if let Some(status) = json_val.get("State").and_then(|s| s.as_str())
+                .or_else(|| json_val.get("Status").and_then(|s| s.as_str())) {
                 pod_status_str = status.to_string();
             }
 
-            // Inspeccionar contenedores dentro del pod
             if let Some(containers) = json_val.get("Containers").and_then(|c| c.as_array()) {
                 for c in containers {
-                    let name = c.get("Name").and_then(|n| n.as_str()).unwrap_or("").to_string();
-                    let state = c.get("State").and_then(|s| s.as_str()).unwrap_or("").to_string();
+                    let name = c.get("Name").and_then(|n| n.as_str())
+                        .or_else(|| c.get("Names").and_then(|n| n.as_array()).and_then(|a| a.first()).and_then(|n| n.as_str()))
+                        .unwrap_or("").trim_start_matches('/').to_string();
+                    let state = c.get("State").and_then(|s| s.as_str())
+                        .or_else(|| c.get("Status").and_then(|s| s.as_str())).unwrap_or("").to_string();
                     let id = c.get("Id").and_then(|i| i.as_str()).map(|s| s.to_string());
 
                     if !name.is_empty() && !name.ends_with("-infra") {
-                        containers_map.insert(
-                            name.clone(),
-                            ContainerState {
-                                name: name.clone(),
-                                status: state.clone(),
-                                exit_code: None,
-                                uptime: None,
-                                id,
-                            },
-                        );
-
-                        // Si el contenedor del servidor de minecraft está detenido o falló
+                        containers_map.insert(name.clone(), ContainerState {
+                            name: name.clone(), status: state.clone(), exit_code: c.get("ExitCode").and_then(|v| v.as_i64()),
+                            uptime: None, id,
+                        });
                         if name == "mc-server" && state != "running" {
                             desync_detected = true;
-                            desync_reason = Some(format!(
-                                "El contenedor principal 'mc-server' se encuentra en estado '{}'. El pod no está sirviendo Minecraft.",
-                                state
-                            ));
+                            desync_reason = Some(format!("El contenedor principal 'mc-server' se encuentra en estado '{}'. El pod no está sirviendo Minecraft.", state));
                         }
                     }
                 }
