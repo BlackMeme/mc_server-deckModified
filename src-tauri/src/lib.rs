@@ -40,6 +40,7 @@ pub fn run() {
             commands::load_config,
             commands::save_config,
             commands::install_shortcuts,
+            commands::open_server_folder,
             commands::search_modpacks,
             commands::save_curseforge_api_key,
             commands::has_curseforge_api_key,
