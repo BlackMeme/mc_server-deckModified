@@ -109,3 +109,17 @@ pub fn save_curseforge_api_key(key: String) -> Result<(), String> {
 pub fn has_curseforge_api_key() -> bool {
     key_exists()
 }
+
+#[tauri::command]
+pub async fn import_world(
+    archive_path: String,
+    world_name: String,
+    state: State<'_, SharedPodmanEngine>,
+) -> Result<String, String> {
+    let status = state.get_pod_status_detailed().await;
+    if status.status.eq_ignore_ascii_case("running") || status.status.eq_ignore_ascii_case("degraded") {
+        state.stop_pod().await?;
+    }
+    let archive = std::path::PathBuf::from(archive_path);
+    crate::worlds::import_world_zip(&state.data_dir, &archive, &world_name)
+}
