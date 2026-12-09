@@ -59,6 +59,20 @@ fn validate_mrpack(path: &std::path::Path) -> Result<Value, String> {
     let file = fs::File::open(path).map_err(|e| format!("Impossible d'ouvrir le modpack : {}", e))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Archive MRPACK invalide : {}", e))?;
     if archive.len() > 20000 { return Err("Archive refusée : trop de fichiers".into()); }
+    let mut total_uncompressed = 0u64;
+    for position in 0..archive.len() {
+        let entry = archive.by_index(position).map_err(|e| format!("Entrée ZIP invalide : {}", e))?;
+        let entry_name = entry.name();
+        if entry_name.starts_with('/') || entry_name.chars().any(|ch| ch == char::from(92))
+            || entry_name.split('/').any(|part| part == ".." || part == ".")
+            || entry_name.as_bytes().get(1) == Some(&b':') {
+            return Err(format!("Chemin dangereux dans l'archive : {}", entry_name));
+        }
+        total_uncompressed = total_uncompressed.saturating_add(entry.size());
+        if total_uncompressed > 20 * 1024 * 1024 * 1024 {
+            return Err("Archive refusée : taille décompressée supérieure à 20 Gio".into());
+        }
+    }
     let mut index = archive.by_name("modrinth.index.json")
         .map_err(|_| "Ce fichier ne contient pas modrinth.index.json : ce n'est pas un .mrpack valide".to_string())?;
     if index.size() > 4 * 1024 * 1024 { return Err("Manifeste du modpack trop volumineux".into()); }
