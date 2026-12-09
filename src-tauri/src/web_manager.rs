@@ -105,7 +105,7 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
         .ok_or("Loader manquant")?;
 
     let status = engine.get_pod_status_detailed().await;
-    let running = status.containers.get("mc-server").map(|c| c.status.eq_ignore_ascii_case("running")).unwrap_or(false);
+    let running = status.status.eq_ignore_ascii_case("running") || status.containers.get("mc-server").map(|c| c.status.eq_ignore_ascii_case("running")).unwrap_or(false);
     if running {
         engine.stop_pod().await.map_err(|e| format!("Arrêt propre du serveur impossible : {}", e))?;
     }
@@ -135,6 +135,14 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
     config.version = "LATEST".into();
     config.crossplay = false;
     config.custom_env.insert("MODRINTH_MODPACK".into(), format!("/data/.modpack-imports/{}", name));
+    let loader_key = match loader.0.as_str() {
+        "neoforge" => "neoforge",
+        "forge" => "forge",
+        "fabric-loader" => "fabric",
+        "quilt-loader" => "quilt",
+        _ => "unknown",
+    };
+    config.custom_env.insert("MODRINTH_LOADER".into(), loader_key.into());
     let deployment = engine.deploy_server(config).await;
     if let Err(error) = deployment {
         let _ = engine.stop_pod().await;
