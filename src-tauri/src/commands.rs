@@ -81,6 +81,16 @@ pub fn load_config(state: State<'_, SharedPodmanEngine>) -> Result<ServerConfig,
 }
 
 #[tauri::command]
+pub fn get_active_modpack_info(state: State<'_, SharedPodmanEngine>) -> Result<Option<Value>, String> {
+    let path = state.base_dir.join("active_modpack.json");
+    match std::fs::read_to_string(path) {
+        Ok(content) => serde_json::from_str::<Value>(&content).map(Some).map_err(|e| format!("Métadonnées du modpack invalides : {}", e)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("Lecture des métadonnées impossible : {}", error)),
+    }
+}
+
+#[tauri::command]
 pub fn save_config(
     config: ServerConfig,
     state: State<'_, SharedPodmanEngine>,
