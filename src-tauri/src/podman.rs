@@ -388,6 +388,22 @@ impl PodmanEngine {
         Ok("Servidor de Minecraft desplegado y sincronizado correctamente en mc-pod.".to_string())
     }
 
+    /// S'assure que le service SFTP autonome reste disponible indépendamment du pod Minecraft.
+    async fn ensure_sftp_running(&self) -> Result<String, String> {
+        let (inspected, output) = self.run_podman(&["inspect", "mc-ssh", "--format", "json"]).await;
+        if !inspected {
+            return Err(format!("Conteneur SFTP mc-ssh introuvable : {}", output));
+        }
+        let running = serde_json::from_str::<Value>(&output).ok()
+            .and_then(|v| v.as_array().and_then(|a| a.first()).cloned().or(Some(v)))
+            .and_then(|v| v.pointer("/State/Running").and_then(Value::as_bool))
+            .unwrap_or(false);
+        if running { return Ok("SFTP actif (port 2222).".into()); }
+        let (started, detail) = self.run_podman(&["start", "mc-ssh"]).await;
+        if started { Ok("SFTP redémarré indépendamment (port 2222).".into()) }
+        else { Err(format!("Minecraft a changé d'état, mais SFTP n'a pas pu démarrer : {}", detail)) }
+    }
+
     /// Inicia el pod existente
     pub async fn start_pod(&self) -> Result<String, String> {
         let _guard = self.operation_lock.lock().await;
@@ -409,7 +425,8 @@ impl PodmanEngine {
         }
 
         if ok {
-            Ok("Pod iniciado exitosamente.".to_string())
+            let sftp = self.ensure_sftp_running().await.unwrap_or_else(|e| format!("ATTENTION : {}", e));
+            Ok(format!("Pod Minecraft démarré. {}", sftp))
         } else {
             Err(format!("Error al iniciar el pod: {}", out))
         }
@@ -428,7 +445,8 @@ impl PodmanEngine {
         }
 
         if ok {
-            Ok("Pod detenido de forma segura.".to_string())
+            let sftp = self.ensure_sftp_running().await.unwrap_or_else(|e| format!("ATTENTION : {}", e));
+            Ok(format!("Minecraft arrêté proprement. Le gestionnaire Web reste actif. {}", sftp))
         } else {
             Err(format!("Error al detener el pod: {}", out))
         }
@@ -448,7 +466,8 @@ impl PodmanEngine {
         }
 
         if ok {
-            Ok("Pod reiniciado exitosamente.".to_string())
+            let sftp = self.ensure_sftp_running().await.unwrap_or_else(|e| format!("ATTENTION : {}", e));
+            Ok(format!("Pod Minecraft redémarré. {}", sftp))
         } else {
             Err(format!("Error al reiniciar el pod: {}", out))
         }
