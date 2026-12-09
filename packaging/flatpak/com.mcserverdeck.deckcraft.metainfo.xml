@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.mcserverdeck.deckcraft</id>
+  <name>MC Server Deck</name>
+  <summary>Manage Minecraft servers on Steam Deck</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>Manage Minecraft servers using rootless Podman on SteamOS.</p>
+  </description>
+  <launchable type="desktop-id">com.mcserverdeck.deckcraft.desktop</launchable>
+  <provides>
+    <id>com.mcserverdeck.deckcraft</id>
+  </provides>
+  <releases>
+    <release version="1.0.0" date="2026-12-09"/>
+  </releases>
+</component>
