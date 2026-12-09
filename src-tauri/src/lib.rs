@@ -3,6 +3,7 @@ pub mod minecraft;
 pub mod models;
 pub mod network;
 pub mod modpacks;
+pub mod worlds;
 pub mod podman;
 pub mod steamos;
 
@@ -38,6 +39,7 @@ pub fn run() {
             commands::search_modpacks,
             commands::save_curseforge_api_key,
             commands::has_curseforge_api_key,
+            commands::import_world,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
