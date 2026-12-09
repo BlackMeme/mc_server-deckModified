@@ -2,7 +2,7 @@ use crate::podman::SharedPodmanEngine;
 use crate::models::ServerConfig;
 use serde::Serialize;
 use serde_json::Value;
-use std::{fs, io::{BufRead, BufReader, Read, Write}, net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream}, path::PathBuf, sync::OnceLock, thread, time::Duration};
+use std::{fs, io::{BufRead, BufReader, Read, Write}, net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream}, path::{Path, PathBuf, Component}, sync::OnceLock, thread, time::Duration};
 
 const WEB_PORT: u16 = 8787;
 const MAX_UPLOAD_BYTES: u64 = 8 * 1024 * 1024 * 1024;
@@ -250,6 +250,76 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
     }))
 }
 
+fn decode_query_value(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex) = u8::from_str_radix(&raw[i + 1..i + 3], 16) {
+                out.push(hex); i += 3; continue;
+            }
+        }
+        out.push(if bytes[i] == b'+' { b' ' } else { bytes[i] });
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn query_value(target: &str, key: &str) -> String {
+    target.split_once('?').map(|(_, query)| {
+        query.split('&').find_map(|pair| {
+            let (k, v) = pair.split_once('=')?;
+            if decode_query_value(k) == key { Some(decode_query_value(v)) } else { None }
+        }).unwrap_or_default()
+    }).unwrap_or_default()
+}
+
+fn resolve_data_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
+    let rel = Path::new(relative);
+    if rel.components().any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_))) {
+        return Err("Chemin non autorisé".into());
+    }
+    let canonical_root = root.canonicalize().map_err(|e| format!("Dossier serveur inaccessible : {}", e))?;
+    let candidate = canonical_root.join(rel);
+    let canonical = candidate.canonicalize().map_err(|e| format!("Chemin introuvable : {}", e))?;
+    if !canonical.starts_with(&canonical_root) { return Err("Accès en dehors du dossier serveur refusé".into()); }
+    Ok(canonical)
+}
+
+fn list_data_files(root: &Path, relative: &str) -> Result<Value, String> {
+    let dir = resolve_data_path(root, relative)?;
+    if !dir.is_dir() { return Err("Ce chemin n'est pas un dossier".into()); }
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let path = entry.path();
+        let canonical = match path.canonicalize() { Ok(p) if p.starts_with(root.canonicalize().map_err(|e| e.to_string())?) => p, _ => continue };
+        let metadata = fs::metadata(&canonical).map_err(|e| e.to_string())?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        let child = if relative.is_empty() { name.clone() } else { format!("{}/{}", relative.trim_end_matches('/'), name) };
+        entries.push(serde_json::json!({
+            "name": name, "path": child, "directory": metadata.is_dir(),
+            "bytes": if metadata.is_file() { metadata.len() } else { 0 }
+        }));
+    }
+    entries.sort_by(|a,b| {
+        let ad = a["directory"].as_bool().unwrap_or(false);
+        let bd = b["directory"].as_bool().unwrap_or(false);
+        bd.cmp(&ad).then_with(|| a["name"].as_str().unwrap_or("").to_lowercase().cmp(&b["name"].as_str().unwrap_or("").to_lowercase()))
+    });
+    Ok(serde_json::json!({"path": relative, "entries": entries}))
+}
+
+fn read_data_file(root: &Path, relative: &str) -> Result<Value, String> {
+    let file = resolve_data_path(root, relative)?;
+    if !file.is_file() { return Err("Ce chemin n'est pas un fichier".into()); }
+    let metadata = fs::metadata(&file).map_err(|e| e.to_string())?;
+    if metadata.len() > 1024 * 1024 { return Err("Aperçu limité aux fichiers de 1 Mio. Télécharge ce fichier avec SFTP pour le consulter.".into()); }
+    let content = fs::read_to_string(&file).map_err(|_| "Fichier binaire ou encodage non UTF-8 : consulte-le avec SFTP.".to_string())?;
+    Ok(serde_json::json!({"path": relative, "content": content, "bytes": metadata.len()}))
+}
+
 fn list_import_files() -> Value {
     let inbox = import_inbox();
     let mut files = Vec::new();
@@ -378,6 +448,23 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
 
     let (status, content_type, body) = if method == "GET" && target == "/" {
         ("200 OK", "text/html; charset=utf-8", PAGE.to_string())
+    } else if method == "GET" && target.starts_with("/api/instance") {
+        let config = engine.load_config();
+        let metadata_path = engine.base_dir.join("active_modpack.json");
+        let modpack = fs::read_to_string(metadata_path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
+        ("200 OK", "application/json", serde_json::json!({"config":config,"modpack":modpack}).to_string())
+    } else if method == "GET" && target.starts_with("/api/files") {
+        let relative = query_value(target, "path");
+        match list_data_files(&engine.data_dir, &relative) {
+            Ok(data) => ("200 OK", "application/json", data.to_string()),
+            Err(error) => ("400 Bad Request", "application/json", serde_json::json!({"error":error}).to_string())
+        }
+    } else if method == "GET" && target.starts_with("/api/file?") {
+        let relative = query_value(target, "path");
+        match read_data_file(&engine.data_dir, &relative) {
+            Ok(data) => ("200 OK", "application/json", data.to_string()),
+            Err(error) => ("400 Bad Request", "application/json", serde_json::json!({"error":error}).to_string())
+        }
     } else if method == "GET" && target == "/api/status" {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
         match runtime { Ok(rt) => { let s = rt.block_on(engine.get_pod_status_detailed()); ("200 OK", "application/json", serde_json::to_string(&s).unwrap_or_else(|_| "{}".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
