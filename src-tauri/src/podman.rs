@@ -163,25 +163,44 @@ impl PodmanEngine {
                             name: name.clone(), status: state.clone(), exit_code: c.get("ExitCode").and_then(|v| v.as_i64()),
                             uptime: None, id,
                         });
-                        if name == "mc-server" && state != "running" {
+                        // Un serveur arrêté volontairement est un état normal, pas une désynchronisation.
+                        if name == "mc-server" && !["running", "exited", "stopped", "created"].contains(&state.to_lowercase().as_str()) {
                             desync_detected = true;
-                            desync_reason = Some(format!("El contenedor principal 'mc-server' se encuentra en estado '{}'. El pod no está sirviendo Minecraft.", state));
+                            desync_reason = Some(format!("Le conteneur mc-server est dans un état inattendu : '{}'.", state));
                         }
                     }
                 }
             }
         }
 
-        // Si el pod está en estado Degraded
-        if pod_status_str.to_lowercase() == "degraded" && !desync_detected {
-            desync_detected = true;
-            desync_reason = Some("El pod 'mc-pod' está en estado 'Degraded': uno o más de sus contenedores fallaron o se detuvieron inesperadamente.".to_string());
+        // Ajouter le conteneur SFTP autonome : il ne fait plus partie du pod Minecraft.
+        let (ssh_ok, ssh_out) = self.run_podman(&["inspect", "mc-ssh", "--format", "json"]).await;
+        if ssh_ok {
+            if let Ok(value) = serde_json::from_str::<Value>(&ssh_out) {
+                let item = value.as_array().and_then(|a| a.first()).unwrap_or(&value);
+                let name = "mc-ssh".to_string();
+                let state = item.pointer("/State/Status").and_then(Value::as_str)
+                    .or_else(|| item.pointer("/State/Running").and_then(Value::as_bool).map(|running| if running { "running" } else { "exited" }))
+                    .unwrap_or("unknown").to_string();
+                containers_map.insert(name.clone(), ContainerState {
+                    name, status: state, exit_code: item.pointer("/State/ExitCode").and_then(Value::as_i64),
+                    uptime: None, id: item.get("Id").and_then(Value::as_str).map(str::to_string),
+                });
+            }
         }
 
-        let is_healthy = (pod_status_str.to_lowercase() == "running") && !desync_detected;
+        let server_running = containers_map.get("mc-server").map(|c| c.status.eq_ignore_ascii_case("running")).unwrap_or(false);
+        if pod_status_str.eq_ignore_ascii_case("degraded") && server_running && !desync_detected {
+            desync_detected = true;
+            desync_reason = Some("Le pod Minecraft est dégradé alors que le serveur est marqué comme actif.".to_string());
+        }
+        let display_status = if !server_running && containers_map.get("mc-server").is_some() && !desync_detected {
+            "Stopped".to_string()
+        } else { pod_status_str };
+        let is_healthy = display_status.eq_ignore_ascii_case("running") && server_running && !desync_detected;
 
         PodStatus {
-            status: pod_status_str,
+            status: display_status,
             containers: containers_map,
             is_healthy,
             desync_detected,
