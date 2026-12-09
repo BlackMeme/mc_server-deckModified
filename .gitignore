@@ -15,3 +15,6 @@ src-tauri/gen/
 *.log
 .DS_Store
 Thumbs.db
+
+# Temporary Flatpak build inputs
+packaging/flatpak/build-output/
