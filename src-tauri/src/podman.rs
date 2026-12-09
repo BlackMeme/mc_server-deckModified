@@ -301,7 +301,12 @@ impl PodmanEngine {
             }
         }
 
-        server_args.push("docker.io/itzg/minecraft-server:latest");
+        let java_tag = config.custom_env.get("JAVA_IMAGE_TAG")
+            .filter(|tag| ["java8", "java16", "java17", "java21"].contains(&tag.as_str()))
+            .map(String::as_str)
+            .unwrap_or("java21");
+        let image_name = format!("docker.io/itzg/minecraft-server:{}", java_tag);
+        server_args.push(&image_name);
 
         let (server_ok, server_out) = self.run_podman(&server_args).await;
         if !server_ok {
