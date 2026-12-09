@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=MC Server Deck
+Comment=Manage Minecraft servers on Steam Deck
+Exec=mc-server-deck
+Icon=com.mcserverdeck.deckcraft
+Terminal=false
+Type=Application
+Categories=Game;Utility;
+StartupNotify=true
