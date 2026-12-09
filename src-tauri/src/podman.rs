@@ -276,14 +276,18 @@ impl PodmanEngine {
 
         // Variables adicionales controladas por la configuración (por ejemplo MODRINTH_MODPACK).
         // Limitar las claves evita que valores arbitrarios se conviertan en argumentos.
-        for (key, value) in &config.custom_env {
-            let valid_key = !key.is_empty()
-                && key.len() <= 64
-                && key.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
-            if valid_key && !value.chars().any(|ch| ch == char::from(0)) && value.len() <= 4096 {
-                let env_arg = format!("{}={}", key, value);
-                server_args.extend_from_slice(&["-e", Box::leak(env_arg.into_boxed_str())]);
-            }
+        let custom_env_args: Vec<String> = config.custom_env.iter()
+            .filter(|(key, value)| {
+                !key.is_empty()
+                    && key.len() <= 64
+                    && key.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+                    && !value.chars().any(|ch| ch == char::from(0))
+                    && value.len() <= 4096
+            })
+            .map(|(key, value)| format!("{}={}", key, value))
+            .collect();
+        for env_arg in &custom_env_args {
+            server_args.extend_from_slice(&["-e", env_arg.as_str()]);
         }
 
         // Crossplay Java + Bedrock (Geyser + Floodgate + SkinsRestorer)
