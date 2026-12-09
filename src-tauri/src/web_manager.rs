@@ -119,31 +119,67 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
         .ok_or("Loader manquant")?;
 
     let status = engine.get_pod_status_detailed().await;
-    let running = status.status.eq_ignore_ascii_case("running") || status.containers.get("mc-server").map(|c| c.status.eq_ignore_ascii_case("running")).unwrap_or(false);
+    let running = status.status.eq_ignore_ascii_case("running")
+        || status.containers.get("mc-server").map(|c| c.status.eq_ignore_ascii_case("running")).unwrap_or(false);
     if running {
         engine.stop_pod().await.map_err(|e| format!("Arrêt propre du serveur impossible : {}", e))?;
     }
 
-    let old_config = engine.load_config();
-    let backup_root = engine.base_dir.join("backups");
-    fs::create_dir_all(&backup_root).map_err(|e| format!("Création du dossier de sauvegarde impossible : {}", e))?;
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    let backup = backup_root.join(format!("before-modrinth-{}", stamp));
-    if engine.data_dir.exists() {
-        fs::rename(&engine.data_dir, &backup)
-            .map_err(|e| format!("Impossible de sauvegarder le serveur actuel (aucun fichier n'a été remplacé) : {}", e))?;
-    }
-    if let Err(e) = fs::create_dir_all(&engine.data_dir) {
-        if backup.exists() { let _ = fs::rename(&backup, &engine.data_dir); }
-        return Err(format!("Création du nouveau dossier serveur impossible : {}", e));
-    }
-    let pack_dir = engine.data_dir.join(".modpack-imports");
-    if let Err(e) = fs::create_dir_all(&pack_dir).and_then(|_| fs::copy(&source, pack_dir.join(&name)).map(|_| ())) {
-        let _ = fs::remove_dir_all(&engine.data_dir);
-        if backup.exists() { let _ = fs::rename(&backup, &engine.data_dir); }
-        return Err(format!("Copie du modpack vers le serveur impossible : {}", e));
+    // Les données du conteneur peuvent appartenir à des UID mappés par Podman rootless.
+    // Toutes les opérations sur data passent par podman unshare, pas par fs::rename/copy.
+    fs::create_dir_all(engine.base_dir.join("backups"))
+        .map_err(|e| format!("Création du dossier de sauvegarde impossible : {}", e))?;
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%f");
+    let backup = engine.base_dir.join("backups").join(format!("before-modrinth-{}.tar", stamp));
+    let data_path = engine.data_dir.to_string_lossy().to_string();
+    let backup_path = backup.to_string_lossy().to_string();
+    let source_path = source.to_string_lossy().to_string();
+    let pack_path = format!("{}/.modpack-imports", data_path);
+    let destination_path = format!("{}/{}", pack_path, name);
+
+    let (created, output) = engine.run_podman(&["unshare", "mkdir", "-p", &data_path]).await;
+    if !created {
+        return Err(format!("Impossible de préparer le dossier du serveur via Podman : {}", output));
     }
 
+    // Une sauvegarde tar complète est créée avant de vider le moindre fichier.
+    let (backed_up, output) = engine.run_podman(&[
+        "unshare", "tar", "-C", &data_path, "-cpf", &backup_path, "."
+    ]).await;
+    if !backed_up {
+        return Err(format!(
+            "Sauvegarde impossible via Podman rootless. Aucun fichier du serveur n'a été remplacé. Détail : {}",
+            output
+        ));
+    }
+
+    let (cleared, output) = engine.run_podman(&[
+        "unshare", "find", &data_path, "-mindepth", "1", "-maxdepth", "1",
+        "-exec", "rm", "-rf", "--", "{}", "+"
+    ]).await;
+    if !cleared {
+        return Err(format!(
+            "Sauvegarde disponible dans {} mais dossier serveur non préparé : {}",
+            backup_path, output
+        ));
+    }
+
+    let (created_pack_dir, output) = engine.run_podman(&["unshare", "mkdir", "-p", &pack_path]).await;
+    if !created_pack_dir {
+        let _ = engine.run_podman(&["unshare", "tar", "-C", &data_path, "-xpf", &backup_path]).await;
+        return Err(format!("Création du dossier d'import impossible : {}. Restauration demandée.", output));
+    }
+    let (copied, output) = engine.run_podman(&["unshare", "cp", "--", &source_path, &destination_path]).await;
+    if !copied {
+        let _ = engine.run_podman(&["unshare", "find", &data_path, "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "--", "{}", "+"]).await;
+        let (restored, restore_output) = engine.run_podman(&["unshare", "tar", "-C", &data_path, "-xpf", &backup_path]).await;
+        return Err(format!(
+            "Copie du modpack impossible : {}. Restauration : {} {}",
+            output, if restored { "OK" } else { "ÉCHEC :" }, restore_output
+        ));
+    }
+
+    let old_config = engine.load_config();
     let mut config: ServerConfig = old_config.clone();
     config.server_type = "MODRINTH".into();
     config.version = "LATEST".into();
@@ -153,26 +189,27 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
         "forge" => Some("forge"),
         "fabric-loader" => Some("fabric"),
         "quilt-loader" => Some("quilt"),
-        // NeoForge est résolu depuis les dépendances du fichier MRPACK par l'image serveur.
         "neoforge" => None,
         _ => None,
     };
     if let Some(loader_key) = loader_key {
         config.custom_env.insert("MODRINTH_LOADER".into(), loader_key.into());
     }
-    let deployment = engine.deploy_server(config).await;
-    if let Err(error) = deployment {
+
+    if let Err(error) = engine.deploy_server(config).await {
         let _ = engine.stop_pod().await;
-        let _ = fs::remove_dir_all(&engine.data_dir);
-        let restore = if backup.exists() { fs::rename(&backup, &engine.data_dir) } else { Ok(()) };
+        let _ = engine.run_podman(&["unshare", "find", &data_path, "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "--", "{}", "+"]).await;
+        let (restored, restore_output) = engine.run_podman(&["unshare", "tar", "-C", &data_path, "-xpf", &backup_path]).await;
         let rollback = engine.deploy_server(old_config).await;
         return Err(format!(
-            "Installation du modpack impossible : {}. Restauration des données : {}. Redéploiement précédent : {}",
+            "Installation impossible : {}. Restauration des données : {} {}. Redéploiement précédent : {}",
             error,
-            if restore.is_ok() { "OK" } else { "échec" },
-            if rollback.is_ok() { "OK" } else { "échec" }
+            if restored { "OK" } else { "ÉCHEC :" },
+            restore_output,
+            if rollback.is_ok() { "OK" } else { "ÉCHEC" }
         ));
     }
+
     Ok(serde_json::json!({
         "message": "Modpack envoyé au moteur serveur. Le téléchargement des dépendances et l'initialisation continuent dans les logs.",
         "name": pack_name,
