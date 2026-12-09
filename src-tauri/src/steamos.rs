@@ -10,22 +10,30 @@ impl SteamOSHelper {
             None => return Err("No se pudo obtener el directorio personal (HOME)".to_string()),
         };
 
+        let is_flatpak = std::env::var_os("FLATPAK_ID").is_some();
         let current_exe = app_exe.unwrap_or_else(|| {
-            std::env::current_exe()
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_else(|_| "mc-server-deck".to_string())
+            if is_flatpak {
+                "flatpak run com.mcserverdeck.deckcraft".to_string()
+            } else {
+                std::env::current_exe()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_else(|_| "mc-server-deck".to_string())
+            }
         });
 
-        let icon_path = home
-            .join(".local/share/mc-server-deck/assets/icon.png")
-            .to_string_lossy()
-            .to_string();
+        let icon_path = if is_flatpak {
+            "com.mcserverdeck.deckcraft".to_string()
+        } else {
+            home.join(".local/share/mc-server-deck/assets/icon.png")
+                .to_string_lossy()
+                .to_string()
+        };
 
         let desktop_content = format!(
             r#"[Desktop Entry]
 Name=MC Server-Deck
 Comment=Servidor de Minecraft nativo en Podman para Steam Deck
-Exec="{}"
+Exec={}
 Icon={}
 Terminal=false
 Type=Application
