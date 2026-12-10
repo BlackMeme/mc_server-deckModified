@@ -525,6 +525,8 @@ fn connection_diagnostic(engine: &SharedPodmanEngine) -> Value {
 
 fn sftp_diagnostic(engine: &SharedPodmanEngine) -> Value {
     let config = engine.load_config();
+    let sftp_username = if config.ssh_user.is_empty() { "adminmc".to_string() } else { config.ssh_user.clone() };
+    let sftp_password = if config.ssh_pass.is_empty() { "deckcraft123".to_string() } else { config.ssh_pass.clone() };
     let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(error) => return serde_json::json!({"available":false,"error":error.to_string()}),
@@ -561,8 +563,8 @@ fn sftp_diagnostic(engine: &SharedPodmanEngine) -> Value {
         "data_mount": data_mount,
         "host": "IP_LOCALE_DU_STEAM_DECK",
         "port": 2222,
-        "username": config.ssh_user,
-        "password": config.ssh_pass,
+        "username": sftp_username,
+        "password": sftp_password,
         "remote_path": "/serveur-minecraft",
         "message": message,
         "logs": logs,
