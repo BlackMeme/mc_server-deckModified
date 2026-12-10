@@ -450,7 +450,7 @@ async fn player_status(engine: &SharedPodmanEngine) -> Value {
             return serde_json::json!({"available":true,"online":count,"max":max,"players":players,"source":"RCON"});
         }
     }
-    serde_json::json!({"available":false,"online":0,"max":0,"players":[],"message":if ok { output } else { "Le serveur Minecraft n'est pas prêt ou RCON n'est pas encore disponible." }})
+    serde_json::json!({"available":false,"online":0,"max":0,"players":[],"message":if ok { output } else { "Le serveur Minecraft n'est pas prêt ou RCON n'est pas encore disponible.".to_string() }})
 }
 
 fn decode_query_value(raw: &str) -> String {
