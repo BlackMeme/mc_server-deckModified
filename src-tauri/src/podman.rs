@@ -210,7 +210,12 @@ impl PodmanEngine {
     }
 
     /// Despliega o actualiza el servidor de Minecraft de forma atómica y sincronizada
-    pub async fn deploy_server(&self, config: ServerConfig) -> Result<String, String> {
+    pub async fn deploy_server(&self, mut config: ServerConfig) -> Result<String, String> {
+        // Un .mrpack doit utiliser l'entrypoint normal d'itzg, jamais le script d'un ancien ZIP.
+        if config.server_type.eq_ignore_ascii_case("MODRINTH") {
+            config.custom_env.remove("SERVER_PACK_START_SCRIPT");
+            config.custom_env.remove("SERVER_PACK_LOADER");
+        }
         let _guard = self.operation_lock.lock().await;
 
         if !self.is_podman_available().await {
