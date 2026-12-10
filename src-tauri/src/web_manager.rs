@@ -802,6 +802,19 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
     }
     drop(reader);
 
+    let mut request_body = Vec::new();
+    if method == "POST" && target == "/api/command" {
+        if content_length == 0 || content_length > 4096 {
+            response(&mut stream, "400 Bad Request", "application/json", "{\\"error\\":\\"Commande vide ou trop longue (maximum 4096 octets).\\"}");
+            return;
+        }
+        request_body.resize(content_length as usize, 0);
+        if let Err(error) = stream.read_exact(&mut request_body) {
+            response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":format!("Corps de commande incomplet : {}", error)}).to_string());
+            return;
+        }
+    }
+
     let local_peer = peer.ip().is_loopback() || match peer.ip() { IpAddr::V4(v) => v.is_private() || v.is_link_local(), IpAddr::V6(v) => v.is_loopback() || v.is_unique_local() };
     if !local_peer { response(&mut stream, "403 Forbidden", "text/plain", "LAN only"); return; }
     if target.starts_with("/api/") && auth != format!("Bearer {}", secret) {
@@ -949,6 +962,24 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
     } else if method == "GET" && target == "/api/metrics" {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
         match runtime { Ok(rt) => { let m = rt.block_on(collect_metrics(&engine)); ("200 OK", "application/json", serde_json::to_string(&m).unwrap_or_else(|_| "{}".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
+    } else if method == "POST" && target == "/api/command" {
+        let parsed: Value = match serde_json::from_slice(&request_body) {
+            Ok(value) => value,
+            Err(error) => return response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":format!("JSON invalide : {}", error)}).to_string()),
+        };
+        let command = parsed.get("command").and_then(Value::as_str).unwrap_or("").trim().trim_start_matches('/');
+        if command.is_empty() || command.len() > 512 || command.chars().any(|ch| ch.is_control()) {
+            ("400 Bad Request", "application/json", serde_json::json!({"error":"Commande invalide. Maximum 512 caractères, sans retour à la ligne."}).to_string())
+        } else {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+            match runtime {
+                Ok(rt) => match rt.block_on(engine.send_rcon(command)) {
+                    Ok(output) => ("200 OK", "application/json", serde_json::json!({"ok":true,"command":command,"output":output}).to_string()),
+                    Err(error) => ("503 Service Unavailable", "application/json", serde_json::json!({"error":error}).to_string())
+                },
+                Err(error) => ("500 Internal Server Error", "application/json", serde_json::json!({"error":error.to_string()}).to_string())
+            }
+        }
     } else if method == "GET" && target == "/api/logs" {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
         match runtime { Ok(rt) => { let logs = rt.block_on(engine.get_server_logs(100)).unwrap_or_default(); ("200 OK", "application/json", serde_json::to_string(&logs).unwrap_or_else(|_| "null".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
