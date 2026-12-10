@@ -800,20 +800,21 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
             }
         }
     }
-    drop(reader);
-
     let mut request_body = Vec::new();
     if method == "POST" && target == "/api/command" {
         if content_length == 0 || content_length > 4096 {
-            response(&mut stream, "400 Bad Request", "application/json", "{\\"error\\":\\"Commande vide ou trop longue (maximum 4096 octets).\\"}");
+            drop(reader);
+            response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":"Commande vide ou trop longue (maximum 4096 octets)."}).to_string());
             return;
         }
         request_body.resize(content_length as usize, 0);
-        if let Err(error) = stream.read_exact(&mut request_body) {
+        if let Err(error) = reader.read_exact(&mut request_body) {
+            drop(reader);
             response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":format!("Corps de commande incomplet : {}", error)}).to_string());
             return;
         }
     }
+    drop(reader);
 
     let local_peer = peer.ip().is_loopback() || match peer.ip() { IpAddr::V4(v) => v.is_private() || v.is_link_local(), IpAddr::V6(v) => v.is_loopback() || v.is_unique_local() };
     if !local_peer { response(&mut stream, "403 Forbidden", "text/plain", "LAN only"); return; }
