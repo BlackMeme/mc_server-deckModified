@@ -425,7 +425,7 @@ impl PodmanEngine {
                     })
                 }).unwrap_or(false);
                 must_recreate = (!pod.is_empty() && pod != "0") || !pod_name.is_empty()
-                    || !has_data_mount || userns_mode == "keep-id" || !forced_user.is_empty();
+                    || !has_data_mount || userns_mode.contains("keep-id") || !forced_user.is_empty();
             } else {
                 must_recreate = true;
             }
