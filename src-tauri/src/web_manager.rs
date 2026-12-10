@@ -682,6 +682,9 @@ fn sftp_diagnostic(engine: &SharedPodmanEngine) -> Value {
         Ok(rt) => rt,
         Err(error) => return serde_json::json!({"available":false,"error":error.to_string()}),
     };
+    // Le bouton « Tester SFTP » répare aussi les anciens conteneurs créés avec
+    // keep-id : LinuxServer doit démarrer en root dans son espace de noms pour créer USER_NAME.
+    let repair_message = runtime.block_on(engine.ensure_sftp_running()).unwrap_or_else(|e| format!("Réparation SFTP : {}", e));
     let (inspect_ok, inspect) = runtime.block_on(engine.run_podman(&["inspect", "mc-ssh", "--format", "json"]));
     let item = if inspect_ok {
         serde_json::from_str::<Value>(&inspect).ok().and_then(|v| v.as_array().and_then(|a| a.first().cloned()).or(Some(v)))
@@ -728,7 +731,7 @@ fn sftp_diagnostic(engine: &SharedPodmanEngine) -> Value {
         "username": sftp_username,
         "password": sftp_password,
         "remote_path": "/serveur-minecraft",
-        "message": message,
+        "message": format!("{} {}", repair_message, message),
         "logs": logs,
         "checked_at": chrono::Local::now().format("%H:%M:%S").to_string()
     })
