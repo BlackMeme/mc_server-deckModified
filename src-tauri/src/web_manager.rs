@@ -954,6 +954,12 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         return;
     }
 
+    if method == "GET" && target == "/api/install-progress" {
+        let path = install_progress_path(&engine);
+        let body = fs::read_to_string(path).unwrap_or_else(|_| serde_json::json!({"phase":"idle","percent":0,"message":"Aucune installation en cours.","done":true,"error":false}).to_string());
+        response(&mut stream, "200 OK", "application/json", &body);
+        return;
+    }
     if method == "GET" && target == "/api/imports" {
         response(&mut stream, "200 OK", "application/json", &list_import_files().to_string());
         return;
