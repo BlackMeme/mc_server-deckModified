@@ -2,6 +2,8 @@ use crate::podman::SharedPodmanEngine;
 use crate::models::ServerConfig;
 use serde::Serialize;
 use serde_json::Value;
+use sha1::Sha1;
+use sha2::{Digest, Sha512};
 use std::{fs, io::{BufRead, BufReader, Read, Write}, net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream}, path::{Path, PathBuf, Component}, sync::OnceLock, thread, time::Duration};
 
 const WEB_PORT: u16 = 8787;
@@ -160,135 +162,210 @@ fn java_image_for_minecraft(version: &str) -> &'static str {
     }
 }
 
+fn install_progress_path(engine: &SharedPodmanEngine) -> PathBuf {
+    engine.base_dir.join("install_progress.json")
+}
+
+fn set_install_progress(engine: &SharedPodmanEngine, phase: &str, percent: u8, message: &str, done: bool, error: bool) {
+    let path = install_progress_path(engine);
+    let value = serde_json::json!({
+        "phase": phase, "percent": percent.min(100), "message": message,
+        "done": done, "error": error, "updated_at": chrono::Local::now().format("%H:%M:%S").to_string()
+    });
+    let temporary = path.with_extension("json.tmp");
+    if let Ok(bytes) = serde_json::to_vec(&value) {
+        if fs::write(&temporary, bytes).is_ok() { let _ = fs::rename(temporary, path); }
+    }
+}
+
+fn safe_archive_relative(raw: &str) -> Result<PathBuf, String> {
+    let path = Path::new(raw);
+    if raw.is_empty() || raw.starts_with('/') || raw.contains('\\')
+        || path.components().any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
+        || raw.as_bytes().get(1) == Some(&b':') {
+        return Err(format!("Chemin dangereux dans le modpack : {}", raw));
+    }
+    Ok(path.to_path_buf())
+}
+
+fn extract_mrpack_overrides(archive_path: &Path, prefix: &str, destination: &Path) -> Result<(), String> {
+    let file = fs::File::open(archive_path).map_err(|e| e.to_string())?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
+        let entry_name = entry.name().to_string();
+        let Some(relative) = entry_name.strip_prefix(prefix) else { continue };
+        if relative.is_empty() { continue; }
+        let safe = safe_archive_relative(relative)?;
+        if entry.unix_mode().map(|m| (m & 0o170000) == 0o120000).unwrap_or(false) {
+            return Err(format!("Lien symbolique refusé dans le modpack : {}", relative));
+        }
+        let target = destination.join(safe);
+        if entry.is_dir() {
+            fs::create_dir_all(&target).map_err(|e| format!("Création du dossier {} impossible : {}", relative, e))?;
+        } else {
+            if let Some(parent) = target.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+            let mut output = fs::File::create(&target).map_err(|e| format!("Création de {} impossible : {}", relative, e))?;
+            std::io::copy(&mut entry, &mut output).map_err(|e| format!("Extraction de {} impossible : {}", relative, e))?;
+        }
+    }
+    Ok(())
+}
+
 async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<Value, String> {
     let name = safe_upload_name(filename).filter(|n| n.to_ascii_lowercase().ends_with(".mrpack"))
         .ok_or("Nom de fichier MRPACK invalide")?;
     let source = import_inbox().join(&name);
     if !source.is_file() { return Err("Fichier introuvable dans la boîte d'import".into()); }
+    set_install_progress(engine, "validation", 2, "Vérification du manifeste Modrinth…", false, false);
     let manifest = validate_mrpack(&source)?;
     let pack_name = manifest.get("name").and_then(Value::as_str).unwrap_or("Modpack Minecraft").to_string();
-    let dependencies = manifest.get("dependencies").and_then(Value::as_object).unwrap();
-    let minecraft = dependencies.get("minecraft").and_then(Value::as_str).unwrap_or("inconnu").to_string();
+    let dependencies = manifest.get("dependencies").and_then(Value::as_object).ok_or("Dépendances du modpack absentes")?;
+    let minecraft = dependencies.get("minecraft").and_then(Value::as_str).ok_or("Version Minecraft absente")?.to_string();
     let loader = ["neoforge", "forge", "fabric-loader", "quilt-loader"].iter()
         .find_map(|key| dependencies.get(*key).and_then(Value::as_str).map(|v| ((*key).to_string(), v.to_string())))
         .ok_or("Loader manquant")?;
-
-    let status = engine.get_pod_status_detailed().await;
-    let running = status.status.eq_ignore_ascii_case("running")
-        || status.containers.get("mc-server").map(|c| c.status.eq_ignore_ascii_case("running")).unwrap_or(false);
-    if running {
-        engine.stop_pod().await.map_err(|e| format!("Arrêt propre du serveur impossible : {}", e))?;
-    }
-
-    // Les données du conteneur peuvent appartenir à des UID mappés par Podman rootless.
-    // Toutes les opérations sur data passent par podman unshare, pas par fs::rename/copy.
-    fs::create_dir_all(engine.base_dir.join("backups"))
-        .map_err(|e| format!("Création du dossier de sauvegarde impossible : {}", e))?;
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%f");
-    let backup = engine.base_dir.join("backups").join(format!("before-modrinth-{}.tar", stamp));
-    let data_path = engine.data_dir.to_string_lossy().to_string();
-    let backup_path = backup.to_string_lossy().to_string();
-    let source_path = source.to_string_lossy().to_string();
-    let pack_path = format!("{}/.modpack-imports", data_path);
-    let destination_path = format!("{}/{}", pack_path, name);
-
-    let (created, output) = engine.run_podman(&["unshare", "mkdir", "-p", &data_path]).await;
-    if !created {
-        return Err(format!("Impossible de préparer le dossier du serveur via Podman : {}", output));
-    }
-
-    // Une sauvegarde tar complète est créée avant de vider le moindre fichier.
-    let (backed_up, output) = engine.run_podman(&[
-        "unshare", "tar", "-C", &data_path, "-cpf", &backup_path, "."
-    ]).await;
-    if !backed_up {
-        return Err(format!(
-            "Sauvegarde impossible via Podman rootless. Aucun fichier du serveur n'a été remplacé. Détail : {}",
-            output
-        ));
-    }
-
-    let (cleared, output) = engine.run_podman(&[
-        "unshare", "find", &data_path, "-mindepth", "1", "-maxdepth", "1",
-        "-exec", "rm", "-rf", "--", "{}", "+"
-    ]).await;
-    if !cleared {
-        return Err(format!(
-            "Sauvegarde disponible dans {} mais dossier serveur non préparé : {}",
-            backup_path, output
-        ));
-    }
-
-    let (created_pack_dir, output) = engine.run_podman(&["unshare", "mkdir", "-p", &pack_path]).await;
-    if !created_pack_dir {
-        let _ = engine.run_podman(&["unshare", "tar", "-C", &data_path, "-xpf", &backup_path]).await;
-        return Err(format!("Création du dossier d'import impossible : {}. Restauration demandée.", output));
-    }
-    let (copied, output) = engine.run_podman(&["unshare", "cp", "--", &source_path, &destination_path]).await;
-    if !copied {
-        let _ = engine.run_podman(&["unshare", "find", &data_path, "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "--", "{}", "+"]).await;
-        let (restored, restore_output) = engine.run_podman(&["unshare", "tar", "-C", &data_path, "-xpf", &backup_path]).await;
-        return Err(format!(
-            "Copie du modpack impossible : {}. Restauration : {} {}",
-            output, if restored { "OK" } else { "ÉCHEC :" }, restore_output
-        ));
-    }
-
-    let old_config = engine.load_config();
-    let mut config: ServerConfig = old_config.clone();
-    config.server_type = "MODRINTH".into();
-    config.version = minecraft.clone();
-    config.crossplay = false;
-    let java_image = java_image_for_minecraft(&minecraft);
-    config.custom_env.insert("JAVA_IMAGE_TAG".into(), java_image.into());
-    config.custom_env.insert("MODRINTH_MODPACK".into(), format!("/data/.modpack-imports/{}", name));
-    let loader_key = match loader.0.as_str() {
-        "forge" => Some("forge"),
-        "fabric-loader" => Some("fabric"),
-        "quilt-loader" => Some("quilt"),
-        "neoforge" => Some("neoforge"),
-        _ => None,
+    let (server_type, loader_env) = match loader.0.as_str() {
+        "neoforge" => ("NEOFORGE", "NEOFORGE_VERSION"),
+        "forge" => ("FORGE", "FORGE_VERSION"),
+        "fabric-loader" => ("FABRIC", "FABRIC_LOADER_VERSION"),
+        "quilt-loader" => ("QUILT", "QUILT_LOADER_VERSION"),
+        _ => return Err("Loader non pris en charge".into())
     };
-    if let Some(loader_key) = loader_key {
-        config.custom_env.insert("MODRINTH_LOADER".into(), loader_key.into());
+    let java_image = java_image_for_minecraft(&minecraft);
+
+    let stage_root = engine.base_dir.join("staging").join(format!("mrpack-{}-{}", std::process::id(), chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));
+    if stage_root.exists() { fs::remove_dir_all(&stage_root).map_err(|e| e.to_string())?; }
+    fs::create_dir_all(&stage_root).map_err(|e| format!("Création du dossier temporaire impossible : {}", e))?;
+    let result = async {
+        let files = manifest.get("files").and_then(Value::as_array).ok_or("Liste des fichiers invalide")?;
+        let expected_total: u64 = files.iter().filter(|f| f.pointer("/env/server").and_then(Value::as_str) != Some("unsupported"))
+            .map(|f| f.get("fileSize").and_then(Value::as_u64).unwrap_or(0)).sum();
+        let client = reqwest::Client::builder().user_agent("MCServerDeck/1.0 (Modrinth server installer)")
+            .build().map_err(|e| e.to_string())?;
+        let mut downloaded_total = 0u64;
+        for (index, item) in files.iter().enumerate() {
+            if item.pointer("/env/server").and_then(Value::as_str) == Some("unsupported") { continue; }
+            let relative = item.get("path").and_then(Value::as_str).ok_or("Chemin de mod manquant")?;
+            let safe = safe_archive_relative(relative)?;
+            let urls = item.get("downloads").and_then(Value::as_array).ok_or_else(|| format!("Aucun lien de téléchargement pour {}", relative))?;
+            let download_url = urls.first().and_then(Value::as_str).ok_or_else(|| format!("Lien de téléchargement invalide pour {}", relative))?;
+            let parsed = reqwest::Url::parse(download_url).map_err(|e| e.to_string())?;
+            if parsed.scheme() != "https" { return Err(format!("URL non sécurisée refusée pour {}", relative)); }
+            let expected_size = item.get("fileSize").and_then(Value::as_u64).unwrap_or(0);
+            if expected_size > 2 * 1024 * 1024 * 1024 { return Err(format!("Fichier trop volumineux : {}", relative)); }
+            let response = client.get(download_url).send().await.map_err(|e| format!("Téléchargement de {} impossible : {}", relative, e))?;
+            if !response.status().is_success() { return Err(format!("Téléchargement de {} : HTTP {}", relative, response.status())); }
+            if response.content_length().map(|n| n > 2 * 1024 * 1024 * 1024).unwrap_or(false) {
+                return Err(format!("Fichier trop volumineux : {}", relative));
+            }
+            let mut bytes = response.bytes().await.map_err(|e| format!("Réception de {} interrompue : {}", relative, e))?;
+            if expected_size > 0 && bytes.len() as u64 != expected_size {
+                return Err(format!("Taille incorrecte pour {} : {} au lieu de {} octets", relative, bytes.len(), expected_size));
+            }
+            let hashes = item.get("hashes").and_then(Value::as_object).ok_or_else(|| format!("Hash absent pour {}", relative))?;
+            if let Some(expected) = hashes.get("sha1").and_then(Value::as_str) {
+                let actual = hex::encode(Sha1::digest(&bytes));
+                if !actual.eq_ignore_ascii_case(expected) { return Err(format!("Vérification SHA-1 échouée pour {}", relative)); }
+            } else if let Some(expected) = hashes.get("sha512").and_then(Value::as_str) {
+                let actual = hex::encode(Sha512::digest(&bytes));
+                if !actual.eq_ignore_ascii_case(expected) { return Err(format!("Vérification SHA-512 échouée pour {}", relative)); }
+            } else {
+                return Err(format!("Aucun hash SHA-1/SHA-512 pour {}", relative));
+            }
+            let target = stage_root.join(&safe);
+            if let Some(parent) = target.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+            fs::write(&target, &mut bytes).map_err(|e| format!("Écriture de {} impossible : {}", relative, e))?;
+            downloaded_total = downloaded_total.saturating_add(expected_size.max(target.metadata().map(|m|m.len()).unwrap_or(0)));
+            let percent = if expected_total > 0 { 8 + ((downloaded_total.min(expected_total) * 62 / expected_total) as u8) } else { 8 + ((index + 1) * 62 / files.len().max(1)) as u8 };
+            set_install_progress(engine, "downloads", percent, &format!("Téléchargement des mods : {}/{} fichiers…", index + 1, files.len()), false, false);
+        }
+
+        set_install_progress(engine, "overrides", 72, "Installation des configurations et fichiers du modpack…", false, false);
+        extract_mrpack_overrides(&source, "overrides/", &stage_root)?;
+        extract_mrpack_overrides(&source, "server-overrides/", &stage_root)?;
+
+        let status = engine.get_pod_status_detailed().await;
+        let running = status.containers.get("mc-server").map(|c| c.status.eq_ignore_ascii_case("running")).unwrap_or(false);
+        if running {
+            set_install_progress(engine, "stopping", 76, "Arrêt propre du serveur Minecraft…", false, false);
+            engine.stop_pod().await.map_err(|e| format!("Arrêt du serveur impossible : {}", e))?;
+        }
+        let status_after = engine.get_pod_status_detailed().await;
+        if status_after.containers.get("mc-server").map(|c| c.status.eq_ignore_ascii_case("running")).unwrap_or(false) {
+            return Err("Le serveur Minecraft tourne encore. Aucun fichier actif n'a été remplacé.".into());
+        }
+
+        set_install_progress(engine, "backup", 80, "Sauvegarde complète du serveur actuel…", false, false);
+        fs::create_dir_all(engine.base_dir.join("backups")).map_err(|e| e.to_string())?;
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%f");
+        let backup = engine.base_dir.join("backups").join(format!("before-modrinth-{}.tar", stamp));
+        let data_path = engine.data_dir.to_string_lossy().to_string();
+        let backup_path = backup.to_string_lossy().to_string();
+        let stage_path = stage_root.to_string_lossy().to_string();
+        let (backed_up, output) = engine.run_podman(&["unshare", "mkdir", "-p", &data_path]).await;
+        if !backed_up { return Err(format!("Préparation Podman impossible : {}", output)); }
+        let (backed_up, output) = engine.run_podman(&["unshare", "tar", "-C", &data_path, "-cpf", &backup_path, "."]).await;
+        if !backed_up { return Err(format!("Sauvegarde impossible ; aucun fichier remplacé : {}", output)); }
+
+        set_install_progress(engine, "copying", 84, "Préparation du dossier serveur…", false, false);
+        let (cleared, output) = engine.run_podman(&["unshare", "find", &data_path, "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "--", "{}", "+"]).await;
+        if !cleared { return Err(format!("Sauvegarde créée dans {} mais nettoyage impossible : {}", backup_path, output)); }
+        let (copied, output) = engine.run_podman(&["unshare", "cp", "-a", &format!("{}/.", stage_path), &format!("{}/", data_path)]).await;
+        if !copied {
+            let _ = engine.run_podman(&["unshare", "find", &data_path, "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "--", "{}", "+"]).await;
+            let (restored, restore_output) = engine.run_podman(&["unshare", "tar", "-C", &data_path, "-xpf", &backup_path]).await;
+            return Err(format!("Copie des fichiers du modpack impossible : {}. Restauration {} : {}", output, if restored {"OK"} else {"ÉCHEC"}, restore_output));
+        }
+
+        set_install_progress(engine, "configuration", 91, "Configuration de Minecraft, du loader et de Java…", false, false);
+        let old_config = engine.load_config();
+        let mut config = old_config.clone();
+        config.server_type = server_type.into();
+        config.version = minecraft.clone();
+        config.crossplay = false;
+        for key in ["MODRINTH_MODPACK", "MODRINTH_LOADER", "SERVER_PACK_START_SCRIPT", "SERVER_PACK_LOADER", "NEOFORGE_VERSION", "FORGE_VERSION", "FABRIC_LOADER_VERSION", "QUILT_LOADER_VERSION"] {
+            config.custom_env.remove(key);
+        }
+        config.custom_env.insert("JAVA_IMAGE_TAG".into(), java_image.into());
+        config.custom_env.insert(loader_env.into(), loader.1.clone());
+        if let Err(error) = engine.deploy_server(config).await {
+            let _ = engine.stop_pod().await;
+            let _ = engine.run_podman(&["unshare", "find", &data_path, "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "--", "{}", "+"]).await;
+            let (restored, restore_output) = engine.run_podman(&["unshare", "tar", "-C", &data_path, "-xpf", &backup_path]).await;
+            let rollback = engine.deploy_server(old_config).await;
+            return Err(format!("Configuration du serveur impossible : {}. Restauration {} : {}. Retour à l'ancienne configuration : {}",
+                error, if restored {"OK"} else {"ÉCHEC"}, restore_output, if rollback.is_ok() {"OK"} else {"ÉCHEC"}));
+        }
+
+        let metadata = serde_json::json!({
+            "name": pack_name, "minecraft": minecraft,
+            "loader": {"name": loader.0, "version": loader.1},
+            "java_image": java_image, "filename": name,
+            "installed_at": chrono::Utc::now().to_rfc3339(),
+            "source": "mrpack", "backup": backup_path
+        });
+        fs::write(engine.base_dir.join("active_modpack.json"), serde_json::to_vec_pretty(&metadata).map_err(|e| e.to_string())?)
+            .map_err(|e| format!("Modpack installé mais métadonnées non enregistrées : {}", e))?;
+        Ok(serde_json::json!({
+            "message":"Fichiers du modpack installés. Le serveur est arrêté et prêt à être démarré manuellement.",
+            "name":pack_name, "minecraft":minecraft, "loader":metadata["loader"],
+            "java_image":java_image, "backup":backup_path, "filename":name
+        }))
+    }.await;
+    let _ = fs::remove_dir_all(&stage_root);
+    match result {
+        Ok(value) => {
+            set_install_progress(engine, "complete", 100, "Installation terminée. Le serveur reste arrêté jusqu'à ton ordre.", true, false);
+            Ok(value)
+        }
+        Err(error) => {
+            set_install_progress(engine, "error", 100, &error, true, true);
+            Err(error)
+        }
     }
-
-    if let Err(error) = engine.deploy_server(config).await {
-        let _ = engine.stop_pod().await;
-        let _ = engine.run_podman(&["unshare", "find", &data_path, "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "--", "{}", "+"]).await;
-        let (restored, restore_output) = engine.run_podman(&["unshare", "tar", "-C", &data_path, "-xpf", &backup_path]).await;
-        let rollback = engine.deploy_server(old_config).await;
-        return Err(format!(
-            "Installation impossible : {}. Restauration des données : {} {}. Redéploiement précédent : {}",
-            error,
-            if restored { "OK" } else { "ÉCHEC :" },
-            restore_output,
-            if rollback.is_ok() { "OK" } else { "ÉCHEC" }
-        ));
-    }
-
-    let active_metadata = serde_json::json!({
-        "name": pack_name,
-        "minecraft": minecraft,
-        "loader": {"name": loader.0, "version": loader.1},
-        "java_image": java_image,
-        "filename": name,
-        "installed_at": chrono::Utc::now().to_rfc3339()
-    });
-    let metadata_path = engine.base_dir.join("active_modpack.json");
-    fs::write(&metadata_path, serde_json::to_vec_pretty(&active_metadata).map_err(|e| e.to_string())?)
-        .map_err(|e| format!("Modpack déployé mais impossible d'enregistrer ses informations : {}", e))?;
-
-    Ok(serde_json::json!({
-        "message": "Modpack envoyé au moteur serveur. Le téléchargement des dépendances et l'initialisation continuent dans les logs.",
-        "name": active_metadata["name"],
-        "minecraft": active_metadata["minecraft"],
-        "loader": active_metadata["loader"],
-        "java_image": java_image,
-        "backup": backup.to_string_lossy(),
-        "filename": name
-    }))
 }
+
 
 
 fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Value, String> {
