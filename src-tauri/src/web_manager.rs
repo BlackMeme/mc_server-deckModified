@@ -650,6 +650,29 @@ fn list_import_files() -> Value {
     Value::Array(files)
 }
 
+fn list_server_backups(engine: &SharedPodmanEngine) -> Value {
+    let dir = engine.base_dir.join("backups");
+    let mut backups = Vec::new();
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            if let Ok(meta) = entry.metadata() {
+                if meta.is_file() {
+                    let filename = entry.file_name().to_string_lossy().to_string();
+                    if filename.ends_with(".tar") || filename.ends_with(".tar.gz") {
+                        backups.push(serde_json::json!({
+                            "filename": filename,
+                            "bytes": meta.len(),
+                            "modified": meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)
+                        }));
+                    }
+                }
+            }
+        }
+    }
+    backups.sort_by(|a,b| b["modified"].as_u64().cmp(&a["modified"].as_u64()));
+    Value::Array(backups)
+}
+
 fn connection_diagnostic(engine: &SharedPodmanEngine) -> Value {
     let (server_state, sftp_state) = {
         let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
@@ -842,6 +865,10 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
 
     if method == "GET" && target == "/api/imports" {
         response(&mut stream, "200 OK", "application/json", &list_import_files().to_string());
+        return;
+    }
+    if method == "GET" && target == "/api/backups" {
+        response(&mut stream, "200 OK", "application/json", &list_server_backups(&engine).to_string());
         return;
     }
     if method == "POST" && target.starts_with("/api/install-zip?filename=") {
