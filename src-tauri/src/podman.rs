@@ -452,6 +452,19 @@ impl PodmanEngine {
             out = retry_out;
         }
 
+        // Ancien pod : son infra publiait aussi le port SFTP 2222. Si mc-ssh
+        // autonome utilise déjà ce port, Podman refuse le démarrage du pod.
+        // Reconstruire les conteneurs avec les ports actuels ; data_dir (monde,
+        // mods et configurations) reste monté et n'est ni supprimé ni déplacé.
+        let lower_error = out.to_lowercase();
+        if !ok && lower_error.contains("address already in use") && lower_error.contains("2222") {
+            let config = self.load_config();
+            drop(_guard);
+            return self.deploy_server(config).await.map(|message| {
+                format!("Ancien mappage SFTP 2222 supprimé. Pod Minecraft recréé sans toucher aux fichiers du monde. {}", message)
+            });
+        }
+
         // Si el pod no existe aún, desplegarlo automáticamente usando la configuración guardada
         if !ok && (out.contains("no such pod") || out.contains("no pod with name") || out.contains("not found")) {
             let config = self.load_config();
