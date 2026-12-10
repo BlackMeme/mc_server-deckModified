@@ -300,6 +300,8 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
         set_install_progress(engine, "overrides", 72, "Installation des configurations et fichiers du modpack…", false, false);
         extract_mrpack_overrides(&source, "overrides/", &stage_root)?;
         extract_mrpack_overrides(&source, "server-overrides/", &stage_root)?;
+        // Conserver le point de montage de la boîte SFTP après remplacement du dossier data.
+        fs::create_dir_all(stage_root.join(".modpack-imports")).map_err(|e| e.to_string())?;
 
         let status = engine.get_pod_status_detailed().await;
         let running = status.containers.get("mc-server").map(|c| c.status.eq_ignore_ascii_case("running")).unwrap_or(false);
@@ -454,6 +456,7 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
             return Err("ZIP extrait, mais aucun script serveur reconnu (startserver.sh, run.sh ou start.sh). Utilise le Server Pack officiel, pas l'archive du launcher/client.".into());
         }
     };
+    fs::create_dir_all(server_root.join(".modpack-imports")).map_err(|e| e.to_string())?;
 
     let config_old = engine.load_config();
     let filename_upper = name.to_ascii_uppercase();
