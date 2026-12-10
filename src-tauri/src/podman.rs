@@ -325,7 +325,6 @@ impl PodmanEngine {
             .map(String::as_str)
             .unwrap_or("java21");
         let image_name = format!("docker.io/itzg/minecraft-server:{}", java_tag);
-        server_args.push(&image_name);
 
         // Les archives de serveur (ZIP) fournissent déjà leur script de lancement et leurs
         // bibliothèques. Dans ce cas, on exécute ce script dans l'image Java sélectionnée
