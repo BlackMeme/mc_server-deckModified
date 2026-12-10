@@ -339,7 +339,19 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
     }
 
     let candidates = ["startserver.sh", "run.sh", "start.sh", "ServerStart.sh", "LaunchServer.sh"];
-    let script = candidates.iter().find(|candidate| server_root.join(candidate).is_file()).copied();
+    let mut script = candidates.iter().find(|candidate| server_root.join(candidate).is_file()).copied();
+    if script.is_none() {
+        if let Ok(entries) = fs::read_dir(&server_root) {
+            for entry in entries.flatten().filter(|entry| entry.path().is_dir()) {
+                let nested = entry.path();
+                if let Some(found) = candidates.iter().find(|candidate| nested.join(candidate).is_file()) {
+                    server_root = nested;
+                    script = Some(*found);
+                    break;
+                }
+            }
+        }
+    }
     let script = match script {
         Some(value) => value,
         None => {
