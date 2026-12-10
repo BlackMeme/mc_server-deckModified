@@ -290,6 +290,157 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
     }))
 }
 
+
+fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Value, String> {
+    let name = safe_upload_name(filename).filter(|n| n.to_ascii_lowercase().ends_with(".zip"))
+        .ok_or("Archive ZIP de serveur invalide")?;
+    let source = import_inbox().join(&name);
+    if !source.is_file() { return Err("Archive introuvable dans la boîte d'import".into()); }
+
+    let stage = import_inbox().join(format!(".server-stage-{}-{}", std::process::id(), chrono::Utc::now().timestamp()));
+    if stage.exists() { fs::remove_dir_all(&stage).map_err(|e| e.to_string())?; }
+    fs::create_dir_all(&stage).map_err(|e| format!("Préparation de l'extraction impossible : {}", e))?;
+
+    let extract_result = (|| -> Result<(), String> {
+        let file = fs::File::open(&source).map_err(|e| e.to_string())?;
+        let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("ZIP invalide : {}", e))?;
+        if archive.len() == 0 || archive.len() > 20000 { return Err("Archive vide ou contenant trop d'entrées (maximum 20 000).".into()); }
+        let mut total = 0u64;
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+            total = total.saturating_add(entry.size());
+            if total > 20 * 1024 * 1024 * 1024 { return Err("Archive refusée : plus de 20 Gio décompressés.".into()); }
+            let relative = entry.enclosed_name().ok_or("Chemin dangereux détecté dans le ZIP.")?.to_path_buf();
+            if relative.as_os_str().is_empty() { continue; }
+            if entry.unix_mode().map(|m| (m & 0o170000) == 0o120000).unwrap_or(false) {
+                return Err(format!("Lien symbolique refusé dans l'archive : {}", relative.display()));
+            }
+            let destination = stage.join(&relative);
+            if entry.is_dir() {
+                fs::create_dir_all(&destination).map_err(|e| e.to_string())?;
+            } else {
+                if let Some(parent) = destination.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+                let mut out = fs::OpenOptions::new().write(true).create_new(true).open(&destination)
+                    .map_err(|e| format!("Création de {} impossible : {}", relative.display(), e))?;
+                std::io::copy(&mut entry, &mut out).map_err(|e| format!("Extraction de {} impossible : {}", relative.display(), e))?;
+            }
+        }
+        Ok(())
+    })();
+    if let Err(error) = extract_result {
+        let _ = fs::remove_dir_all(&stage);
+        return Err(error);
+    }
+
+    let mut server_root = stage.clone();
+    let top_entries: Vec<_> = fs::read_dir(&stage).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
+    if top_entries.len() == 1 && top_entries[0].path().is_dir() {
+        server_root = top_entries[0].path();
+    }
+
+    let candidates = ["startserver.sh", "run.sh", "start.sh", "ServerStart.sh", "LaunchServer.sh"];
+    let script = candidates.iter().find(|candidate| server_root.join(candidate).is_file()).copied();
+    let script = match script {
+        Some(value) => value,
+        None => {
+            let _ = fs::remove_dir_all(&stage);
+            return Err("ZIP extrait, mais aucun script serveur reconnu (startserver.sh, run.sh ou start.sh). Utilise le Server Pack officiel, pas l'archive du launcher/client.".into());
+        }
+    };
+
+    let config_old = engine.load_config();
+    let filename_upper = name.to_ascii_uppercase();
+    let is_atm10_aero = filename_upper.contains("ATM10AERO") || filename_upper.contains("ATM10-AERO");
+    let version = if is_atm10_aero { "1.21.1".to_string() } else { config_old.version.clone() };
+    let java_image = java_image_for_minecraft(&version);
+    let loader_name = if is_atm10_aero { "NeoForge" } else { "Archive serveur" };
+
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()
+        .map_err(|e| format!("Runtime Podman indisponible : {}", e))?;
+    let status = runtime.block_on(engine.get_pod_status_detailed());
+    let server_running = status.containers.get("mc-server").map(|c| c.status.eq_ignore_ascii_case("running")).unwrap_or(false);
+    if server_running {
+        runtime.block_on(engine.stop_pod()).map_err(|e| format!("Arrêt propre de Minecraft impossible : {}", e))?;
+    }
+    let status_after = runtime.block_on(engine.get_pod_status_detailed());
+    if status_after.containers.get("mc-server").map(|c| c.status.eq_ignore_ascii_case("running")).unwrap_or(false) {
+        let _ = fs::remove_dir_all(&stage);
+        return Err("Minecraft tourne encore après la demande d'arrêt. Aucun fichier n'a été remplacé.".into());
+    }
+
+    fs::create_dir_all(engine.base_dir.join("backups")).map_err(|e| e.to_string())?;
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%f");
+    let backup = engine.base_dir.join("backups").join(format!("before-zip-{}.tar", stamp));
+    let data_path = engine.data_dir.to_string_lossy().to_string();
+    let backup_path = backup.to_string_lossy().to_string();
+    let stage_path = server_root.to_string_lossy().to_string();
+
+    let (backed_up, detail) = runtime.block_on(engine.run_podman(&["unshare", "tar", "-C", &data_path, "-cpf", &backup_path, "."]));
+    if !backed_up {
+        let _ = fs::remove_dir_all(&stage);
+        return Err(format!("Sauvegarde impossible ; aucun fichier remplacé : {}", detail));
+    }
+    let (cleared, detail) = runtime.block_on(engine.run_podman(&["unshare", "find", &data_path, "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "--", "{}", "+"]));
+    if !cleared {
+        let _ = fs::remove_dir_all(&stage);
+        return Err(format!("Sauvegarde créée, mais nettoyage impossible : {}", detail));
+    }
+    let (copied, detail) = runtime.block_on(engine.run_podman(&["unshare", "cp", "-a", &format!("{}/.", stage_path), &format!("{}/", data_path)]));
+    if !copied {
+        let _ = runtime.block_on(engine.run_podman(&["unshare", "tar", "-C", &data_path, "-xpf", &backup_path]));
+        let _ = fs::remove_dir_all(&stage);
+        return Err(format!("Copie des fichiers serveur impossible. Sauvegarde : {}. Détail : {}", backup_path, detail));
+    }
+
+    let mut config = config_old.clone();
+    config.server_type = "CUSTOM".into();
+    config.version = version.clone();
+    config.crossplay = false;
+    config.custom_env.remove("MODRINTH_MODPACK");
+    config.custom_env.insert("SERVER_PACK_START_SCRIPT".into(), script.into());
+    config.custom_env.insert("JAVA_IMAGE_TAG".into(), java_image.into());
+    if is_atm10_aero {
+        config.custom_env.insert("SERVER_PACK_LOADER".into(), "NeoForge".into());
+    }
+    if let Err(error) = runtime.block_on(engine.deploy_server(config)) {
+        let _ = runtime.block_on(engine.stop_pod());
+        let _ = runtime.block_on(engine.run_podman(&["unshare", "find", &data_path, "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "--", "{}", "+"]));
+        let (restored, restore_detail) = runtime.block_on(engine.run_podman(&["unshare", "tar", "-C", &data_path, "-xpf", &backup_path]));
+        let _ = fs::remove_dir_all(&stage);
+        return Err(format!("Déploiement du ZIP impossible : {}. Restauration {} : {}", error, if restored { "OK" } else { "ÉCHEC" }, restore_detail));
+    }
+
+    let _ = fs::remove_dir_all(&stage);
+    let metadata = serde_json::json!({
+        "name": if is_atm10_aero { "All The Mods 10 Aeronautics" } else { name.trim_end_matches(".zip") },
+        "minecraft": version,
+        "loader": {"name": loader_name, "version": "fourni par l'archive"},
+        "java_image": java_image,
+        "filename": name,
+        "installed_at": chrono::Utc::now().to_rfc3339(),
+        "source": "server-zip",
+        "backup": backup_path
+    });
+    let metadata_path = engine.base_dir.join("active_modpack.json");
+    fs::write(&metadata_path, serde_json::to_vec_pretty(&metadata).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("ZIP installé, mais métadonnées non enregistrées : {}", e))?;
+    Ok(serde_json::json!({"message":"Archive serveur installée. Le démarrage continue dans les logs.", "name":metadata["name"], "minecraft":version, "loader":loader_name, "java_image":java_image, "backup":backup_path, "filename":name}))
+}
+
+async fn player_status(engine: &SharedPodmanEngine) -> Value {
+    let (ok, output) = engine.run_podman(&["exec", "mc-server", "rcon-cli", "list"]).await;
+    if ok {
+        if let Some(rest) = output.split("There are ").nth(1) {
+            let count = rest.split_whitespace().next().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+            let names = rest.split_once(':').map(|(_, v)| v.trim()).unwrap_or("");
+            let players: Vec<&str> = if names.is_empty() { Vec::new() } else { names.split(", ").collect() };
+            let max = rest.split(" of ").nth(1).and_then(|v| v.split_whitespace().next()).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+            return serde_json::json!({"available":true,"online":count,"max":max,"players":players,"source":"RCON"});
+        }
+    }
+    serde_json::json!({"available":false,"online":0,"max":0,"players":[],"message":if ok { output } else { "Le serveur Minecraft n'est pas prêt ou RCON n'est pas encore disponible." }})
+}
+
 fn decode_query_value(raw: &str) -> String {
     let bytes = raw.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
