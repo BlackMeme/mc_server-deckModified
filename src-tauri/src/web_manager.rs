@@ -523,6 +523,53 @@ fn connection_diagnostic(engine: &SharedPodmanEngine) -> Value {
     })
 }
 
+fn sftp_diagnostic(engine: &SharedPodmanEngine) -> Value {
+    let config = engine.load_config();
+    let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Ok(rt) => rt,
+        Err(error) => return serde_json::json!({"available":false,"error":error.to_string()}),
+    };
+    let (inspect_ok, inspect) = runtime.block_on(engine.run_podman(&["inspect", "mc-ssh", "--format", "json"]));
+    let item = if inspect_ok {
+        serde_json::from_str::<Value>(&inspect).ok().and_then(|v| v.as_array().and_then(|a| a.first().cloned()).or(Some(v)))
+    } else { None };
+    let state = item.as_ref().and_then(|v| v.pointer("/State/Status")).and_then(Value::as_str).unwrap_or("absent");
+    let running = item.as_ref().and_then(|v| v.pointer("/State/Running")).and_then(Value::as_bool).unwrap_or(false);
+    let expected_source = engine.data_dir.to_string_lossy().to_string();
+    let data_mount = item.as_ref().and_then(|v| v.get("Mounts")).and_then(Value::as_array).map(|mounts| {
+        mounts.iter().any(|mount| mount.get("Destination").and_then(Value::as_str) == Some("/config/serveur-minecraft")
+            && mount.get("Source").and_then(Value::as_str) == Some(expected_source.as_str()))
+    }).unwrap_or(false);
+    let tcp_reachable = TcpStream::connect_timeout(
+        &SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 2222),
+        Duration::from_millis(1200)
+    ).is_ok();
+    let (_, logs) = runtime.block_on(engine.run_podman(&["logs", "--tail", "35", "mc-ssh"]));
+    let message = if !running {
+        "Le conteneur SFTP n'est pas démarré. Consulte les logs du conteneur."
+    } else if !tcp_reachable {
+        "Le conteneur tourne, mais le port TCP 2222 ne répond pas sur le Steam Deck."
+    } else if !data_mount {
+        "Le port SFTP répond, mais le dossier du serveur n'est pas monté dans le dossier personnel SFTP."
+    } else {
+        "Le port SFTP répond et le dossier du serveur est monté. Il reste à confirmer l'authentification avec le client SFTP."
+    };
+    serde_json::json!({
+        "available": running && tcp_reachable && data_mount,
+        "container_status": state,
+        "tcp_reachable": tcp_reachable,
+        "data_mount": data_mount,
+        "host": "IP_LOCALE_DU_STEAM_DECK",
+        "port": 2222,
+        "username": config.ssh_user,
+        "password": config.ssh_pass,
+        "remote_path": "/serveur-minecraft",
+        "message": message,
+        "logs": logs,
+        "checked_at": chrono::Local::now().format("%H:%M:%S").to_string()
+    })
+}
+
 fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEngine, secret: &str) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
@@ -675,6 +722,8 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         match runtime { Ok(rt) => { let s = rt.block_on(engine.get_pod_status_detailed()); ("200 OK", "application/json", serde_json::to_string(&s).unwrap_or_else(|_| "{}".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
     } else if method == "GET" && target == "/api/diagnostic" {
         ("200 OK", "application/json", connection_diagnostic(&engine).to_string())
+    } else if method == "GET" && target == "/api/sftp" {
+        ( "200 OK", "application/json", sftp_diagnostic(&engine).to_string() )
     } else if method == "GET" && target == "/api/metrics" {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
         match runtime { Ok(rt) => { let m = rt.block_on(collect_metrics(&engine)); ("200 OK", "application/json", serde_json::to_string(&m).unwrap_or_else(|_| "{}".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
