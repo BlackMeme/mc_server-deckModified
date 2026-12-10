@@ -335,7 +335,7 @@ impl PodmanEngine {
             }
             server_args.extend_from_slice(&["--entrypoint", "bash"]);
             server_args.push(&image_name);
-            let command = format!("cd /data && exec bash './{}' nogui", script);
+            let command = format!("cd /data && printf 'eula=true\\n' > eula.txt && exec bash './{}' nogui", script);
             server_args.extend_from_slice(&["-lc", &command]);
         } else {
             server_args.push(&image_name);
