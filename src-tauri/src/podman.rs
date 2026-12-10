@@ -369,7 +369,6 @@ impl PodmanEngine {
                 "run", "-d",
                 "--name", "mc-ssh",
                 "--restart", "unless-stopped",
-                "--userns", "keep-id",
                 "-p", "2222:2222",
                 "-e", "PUID=1000",
                 "-e", "PGID=1000",
@@ -402,6 +401,8 @@ impl PodmanEngine {
                 is_running = item.pointer("/State/Running").and_then(Value::as_bool).unwrap_or(false);
                 let pod = item.get("Pod").and_then(Value::as_str).unwrap_or("");
                 let pod_name = item.get("PodName").and_then(Value::as_str).unwrap_or("");
+                let userns_mode = item.pointer("/HostConfig/UsernsMode").and_then(Value::as_str).unwrap_or("");
+                let forced_user = item.pointer("/Config/User").and_then(Value::as_str).unwrap_or("");
                 let expected_source = self.data_dir.to_string_lossy();
                 let has_data_mount = item.get("Mounts").and_then(Value::as_array).map(|mounts| {
                     mounts.iter().any(|mount| {
@@ -409,7 +410,8 @@ impl PodmanEngine {
                             && mount.get("Source").and_then(Value::as_str) == Some(expected_source.as_ref())
                     })
                 }).unwrap_or(false);
-                must_recreate = (!pod.is_empty() && pod != "0") || !pod_name.is_empty() || !has_data_mount;
+                must_recreate = (!pod.is_empty() && pod != "0") || !pod_name.is_empty()
+                    || !has_data_mount || userns_mode == "keep-id" || !forced_user.is_empty();
             } else {
                 must_recreate = true;
             }
@@ -446,7 +448,7 @@ impl PodmanEngine {
             let config_volume = format!("{}:/config:Z", self.ssh_config_dir.to_string_lossy());
             let args = [
                 "run", "-d", "--name", "mc-ssh", "--restart", "unless-stopped",
-                "--userns", "keep-id", "-p", "2222:2222",
+                "-p", "2222:2222",
                 "-e", "PUID=1000", "-e", "PGID=1000", "-e", "UMASK=002",
                 "-e", "PASSWORD_ACCESS=true", "-e", user_env.as_str(), "-e", pass_env.as_str(),
                 "-v", data_volume.as_str(), "-v", config_volume.as_str(),
