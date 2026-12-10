@@ -241,6 +241,9 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
         let files = manifest.get("files").and_then(Value::as_array).ok_or("Liste des fichiers invalide")?;
         let expected_total: u64 = files.iter().filter(|f| f.pointer("/env/server").and_then(Value::as_str) != Some("unsupported"))
             .map(|f| f.get("fileSize").and_then(Value::as_u64).unwrap_or(0)).sum();
+        if expected_total > 20 * 1024 * 1024 * 1024 {
+            return Err("Les fichiers serveur du modpack dépassent la limite totale de 20 Gio.".into());
+        }
         let client = reqwest::Client::builder().user_agent("MCServerDeck/1.0 (Modrinth server installer)")
             .build().map_err(|e| e.to_string())?;
         let mut downloaded_total = 0u64;
@@ -293,6 +296,9 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
                 }
             }
             downloaded_total = downloaded_total.saturating_add(actual_size);
+            if downloaded_total > 20 * 1024 * 1024 * 1024 {
+                return Err("Les fichiers téléchargés dépassent la limite totale de 20 Gio.".into());
+            }
             let percent = if expected_total > 0 { 8 + ((downloaded_total.min(expected_total) * 62 / expected_total) as u8) } else { 8 + ((index + 1) * 62 / files.len().max(1)) as u8 };
             set_install_progress(engine, "downloads", percent, &format!("Téléchargement des mods : {}/{} fichiers…", index + 1, files.len()), false, false);
         }
@@ -732,6 +738,7 @@ async fn install_modrinth_version(engine: &SharedPodmanEngine, version_id: &str)
 
 fn list_import_files() -> Value {
     let inbox = import_inbox();
+    let _ = fs::create_dir_all(&inbox);
     let mut files = Vec::new();
     if let Ok(entries) = fs::read_dir(inbox) {
         for entry in entries.flatten() {
