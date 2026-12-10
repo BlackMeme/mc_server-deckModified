@@ -406,7 +406,7 @@ impl PodmanEngine {
 
     /// S'assure que SFTP est un conteneur autonome, hors du pod Minecraft.
     /// Migre automatiquement les anciennes installations où mc-ssh était encore membre du pod.
-    async fn ensure_sftp_running(&self) -> Result<String, String> {
+    pub async fn ensure_sftp_running(&self) -> Result<String, String> {
         let (inspected, output) = self.run_podman(&["inspect", "mc-ssh", "--format", "json"]).await;
         let mut must_recreate = !inspected;
         let mut is_running = false;
