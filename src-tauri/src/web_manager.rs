@@ -542,24 +542,35 @@ fn sftp_diagnostic(engine: &SharedPodmanEngine) -> Value {
         mounts.iter().any(|mount| mount.get("Destination").and_then(Value::as_str) == Some("/config/serveur-minecraft")
             && mount.get("Source").and_then(Value::as_str) == Some(expected_source.as_str()))
     }).unwrap_or(false);
-    let tcp_reachable = TcpStream::connect_timeout(
+    let mut ssh_banner_valid = false;
+    let tcp_reachable = if let Ok(mut socket) = TcpStream::connect_timeout(
         &SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 2222),
         Duration::from_millis(1200)
-    ).is_ok();
+    ) {
+        let _ = socket.set_read_timeout(Some(Duration::from_millis(1200)));
+        let mut banner = [0u8; 256];
+        if let Ok(size) = socket.read(&mut banner) {
+            ssh_banner_valid = std::str::from_utf8(&banner[..size]).map(|s| s.starts_with("SSH-2.0-")).unwrap_or(false);
+        }
+        true
+    } else { false };
     let (_, logs) = runtime.block_on(engine.run_podman(&["logs", "--tail", "35", "mc-ssh"]));
     let message = if !running {
         "Le conteneur SFTP n'est pas démarré. Consulte les logs du conteneur."
     } else if !tcp_reachable {
         "Le conteneur tourne, mais le port TCP 2222 ne répond pas sur le Steam Deck."
+    } else if !ssh_banner_valid {
+        "Le port 2222 répond, mais ne présente pas la bannière SSH attendue. Un autre service peut occuper ce port."
     } else if !data_mount {
-        "Le port SFTP répond, mais le dossier du serveur n'est pas monté dans le dossier personnel SFTP."
+        "Le service SSH répond, mais le dossier du serveur n'est pas monté dans le dossier personnel SFTP."
     } else {
-        "Le port SFTP répond et le dossier du serveur est monté. Il reste à confirmer l'authentification avec le client SFTP."
+        "Le service SSH répond et le dossier du serveur est monté. Il reste à confirmer l'authentification avec le client SFTP."
     };
     serde_json::json!({
-        "available": running && tcp_reachable && data_mount,
+        "available": running && tcp_reachable && ssh_banner_valid && data_mount,
         "container_status": state,
         "tcp_reachable": tcp_reachable,
+        "ssh_banner_valid": ssh_banner_valid,
         "data_mount": data_mount,
         "host": "IP_LOCALE_DU_STEAM_DECK",
         "port": 2222,
