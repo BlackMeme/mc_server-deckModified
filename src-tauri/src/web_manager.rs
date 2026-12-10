@@ -54,7 +54,7 @@ fn safe_upload_name(raw: &str) -> Option<String> {
 }
 
 fn import_inbox() -> PathBuf {
-    dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("minecraft-server").join("imports").join("inbox")
+    dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("minecraft-server").join("data").join(".modpack-imports")
 }
 
 fn validate_mrpack(path: &std::path::Path) -> Result<Value, String> {
@@ -390,7 +390,9 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
     let source = import_inbox().join(&name);
     if !source.is_file() { return Err("Archive introuvable dans la boîte d'import".into()); }
 
-    let stage = import_inbox().join(format!(".server-stage-{}-{}", std::process::id(), chrono::Utc::now().timestamp()));
+    let stage_parent = dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("minecraft-server").join("staging");
+    fs::create_dir_all(&stage_parent).map_err(|e| format!("Préparation du dossier temporaire impossible : {}", e))?;
+    let stage = stage_parent.join(format!("server-zip-{}-{}", std::process::id(), chrono::Utc::now().timestamp()));
     if stage.exists() { fs::remove_dir_all(&stage).map_err(|e| e.to_string())?; }
     fs::create_dir_all(&stage).map_err(|e| format!("Préparation de l'extraction impossible : {}", e))?;
 
