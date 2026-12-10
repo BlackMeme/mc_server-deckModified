@@ -250,7 +250,7 @@ impl PodmanEngine {
         let max_players_str = config.max_players.to_string();
 
         let mut server_args = vec![
-            "run", "-d",
+            "create",
             "--name", "mc-server",
             "--pod", "mc-pod",
             "--restart", "unless-stopped",
@@ -356,7 +356,7 @@ impl PodmanEngine {
         if config.connection_mode == "playit" || !playit_key_clean.is_empty() {
             let secret_env = format!("SECRET_KEY={}", playit_key_clean);
             let playit_args = vec![
-                "run", "-d",
+                "create",
                 "--name", "mc-playit",
                 "--pod", "mc-pod",
                 "--restart", "unless-stopped",
@@ -402,7 +402,7 @@ impl PodmanEngine {
         // 6. Guardar configuración en JSON
         self.save_config(&config);
 
-        Ok("Servidor de Minecraft desplegado y sincronizado correctamente en mc-pod.".to_string())
+        Ok("Configuration du serveur créée. Minecraft reste arrêté ; utilise Démarrer pour lancer le serveur. SFTP reste disponible indépendamment.".to_string())
     }
 
     /// S'assure que SFTP est un conteneur autonome, hors du pod Minecraft.
