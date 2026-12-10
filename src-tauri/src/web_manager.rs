@@ -829,6 +829,19 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         response(&mut stream, "200 OK", "application/json", &list_import_files().to_string());
         return;
     }
+    if method == "POST" && target.starts_with("/api/install-zip?filename=") {
+        let filename = query_value(target, "filename");
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime {
+            Ok(rt) => match install_server_zip(&engine, &filename) {
+                Ok(data) => response(&mut stream, "200 OK", "application/json", &data.to_string()),
+                Err(error) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()),
+            },
+            Err(error) => response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error.to_string()}).to_string()),
+        }
+        return;
+    }
+
     if method == "POST" && target.starts_with("/api/install-mrpack?filename=") {
         let filename = target.split_once('=').map(|(_, v)| v).unwrap_or("");
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
@@ -888,6 +901,9 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         ("200 OK", "application/json", connection_diagnostic(&engine).to_string())
     } else if method == "GET" && target == "/api/sftp" {
         ( "200 OK", "application/json", sftp_diagnostic(&engine).to_string() )
+    } else if method == "GET" && target == "/api/players" {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime { Ok(rt) => { let data = rt.block_on(player_status(&engine)); ("200 OK", "application/json", data.to_string()) }, Err(e) => ("500 Internal Server Error", "application/json", serde_json::json!({"error":e.to_string()}).to_string()) }
     } else if method == "GET" && target == "/api/metrics" {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
         match runtime { Ok(rt) => { let m = rt.block_on(collect_metrics(&engine)); ("200 OK", "application/json", serde_json::to_string(&m).unwrap_or_else(|_| "{}".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
