@@ -259,24 +259,40 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
             if response.content_length().map(|n| n > 2 * 1024 * 1024 * 1024).unwrap_or(false) {
                 return Err(format!("Fichier trop volumineux : {}", relative));
             }
-            let mut bytes = response.bytes().await.map_err(|e| format!("Réception de {} interrompue : {}", relative, e))?;
-            if expected_size > 0 && bytes.len() as u64 != expected_size {
-                return Err(format!("Taille incorrecte pour {} : {} au lieu de {} octets", relative, bytes.len(), expected_size));
-            }
             let hashes = item.get("hashes").and_then(Value::as_object).ok_or_else(|| format!("Hash absent pour {}", relative))?;
-            if let Some(expected) = hashes.get("sha1").and_then(Value::as_str) {
-                let actual = hex::encode(Sha1::digest(&bytes));
-                if !actual.eq_ignore_ascii_case(expected) { return Err(format!("Vérification SHA-1 échouée pour {}", relative)); }
-            } else if let Some(expected) = hashes.get("sha512").and_then(Value::as_str) {
-                let actual = hex::encode(Sha512::digest(&bytes));
-                if !actual.eq_ignore_ascii_case(expected) { return Err(format!("Vérification SHA-512 échouée pour {}", relative)); }
-            } else {
+            let expected_sha1 = hashes.get("sha1").and_then(Value::as_str);
+            let expected_sha512 = hashes.get("sha512").and_then(Value::as_str);
+            if expected_sha1.is_none() && expected_sha512.is_none() {
                 return Err(format!("Aucun hash SHA-1/SHA-512 pour {}", relative));
             }
             let target = stage_root.join(&safe);
             if let Some(parent) = target.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
-            fs::write(&target, &mut bytes).map_err(|e| format!("Écriture de {} impossible : {}", relative, e))?;
-            downloaded_total = downloaded_total.saturating_add(expected_size.max(target.metadata().map(|m|m.len()).unwrap_or(0)));
+            let mut output = fs::File::create(&target).map_err(|e| format!("Création de {} impossible : {}", relative, e))?;
+            let mut sha1 = Sha1::new();
+            let mut sha512 = Sha512::new();
+            let mut actual_size = 0u64;
+            let mut response = response;
+            while let Some(chunk) = response.chunk().await.map_err(|e| format!("Réception de {} interrompue : {}", relative, e))? {
+                actual_size = actual_size.saturating_add(chunk.len() as u64);
+                if actual_size > 2 * 1024 * 1024 * 1024 { return Err(format!("Fichier trop volumineux : {}", relative)); }
+                output.write_all(&chunk).map_err(|e| format!("Écriture de {} impossible : {}", relative, e))?;
+                sha1.update(&chunk);
+                sha512.update(&chunk);
+            }
+            output.flush().map_err(|e| e.to_string())?;
+            if expected_size > 0 && actual_size != expected_size {
+                return Err(format!("Taille incorrecte pour {} : {} au lieu de {} octets", relative, actual_size, expected_size));
+            }
+            if let Some(expected) = expected_sha1 {
+                if !hex::encode(sha1.finalize()).eq_ignore_ascii_case(expected) {
+                    return Err(format!("Vérification SHA-1 échouée pour {}", relative));
+                }
+            } else if let Some(expected) = expected_sha512 {
+                if !hex::encode(sha512.finalize()).eq_ignore_ascii_case(expected) {
+                    return Err(format!("Vérification SHA-512 échouée pour {}", relative));
+                }
+            }
+            downloaded_total = downloaded_total.saturating_add(actual_size);
             let percent = if expected_total > 0 { 8 + ((downloaded_total.min(expected_total) * 62 / expected_total) as u8) } else { 8 + ((index + 1) * 62 / files.len().max(1)) as u8 };
             set_install_progress(engine, "downloads", percent, &format!("Téléchargement des mods : {}/{} fichiers…", index + 1, files.len()), false, false);
         }
@@ -982,6 +998,7 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
     }
 
     if method == "POST" && target.starts_with("/api/install-mrpack?filename=") {
+        set_install_progress(&engine, "queued", 1, "Installation demandée…", false, false);
         let filename = target.split_once('=').map(|(_, v)| v).unwrap_or("");
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
         match runtime {
