@@ -327,6 +327,21 @@ impl PodmanEngine {
         let image_name = format!("docker.io/itzg/minecraft-server:{}", java_tag);
         server_args.push(&image_name);
 
+        // Les archives de serveur (ZIP) fournissent déjà leur script de lancement et leurs
+        // bibliothèques. Dans ce cas, on exécute ce script dans l'image Java sélectionnée
+        // au lieu de demander à itzg de réinstaller un loader par-dessus les fichiers.
+        if let Some(script) = config.custom_env.get("SERVER_PACK_START_SCRIPT") {
+            if !["startserver.sh", "run.sh", "start.sh", "ServerStart.sh", "LaunchServer.sh"].contains(&script.as_str()) {
+                return Err("Script de démarrage d'archive non autorisé.".into());
+            }
+            server_args.extend_from_slice(&["--entrypoint", "bash"]);
+            server_args.push(&image_name);
+            let command = format!("cd /data && exec bash './{}' nogui", script);
+            server_args.extend_from_slice(&["-lc", &command]);
+        } else {
+            server_args.push(&image_name);
+        }
+
         let (server_ok, server_out) = self.run_podman(&server_args).await;
         if !server_ok {
             return Err(format!("Error al iniciar mc-server: {}", server_out));
