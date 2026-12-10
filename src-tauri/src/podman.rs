@@ -419,6 +419,19 @@ impl PodmanEngine {
         if !config.enable_ssh {
             return Ok("SFTP désactivé dans la configuration.".into());
         }
+        if inspected && !must_recreate {
+            let expected_user = if config.ssh_user.is_empty() { "adminmc" } else { config.ssh_user.as_str() };
+            let expected_pass = if config.ssh_pass.is_empty() { "deckcraft123" } else { config.ssh_pass.as_str() };
+            let has_credentials = serde_json::from_str::<Value>(&output).ok()
+                .and_then(|v| v.as_array().and_then(|a| a.first().cloned()).or(Some(v)))
+                .and_then(|v| v.pointer("/Config/Env").and_then(Value::as_array).cloned())
+                .map(|env| {
+                    env.iter().any(|v| v.as_str() == Some(format!("USER_NAME={}", expected_user).as_str()))
+                        && env.iter().any(|v| v.as_str() == Some(format!("USER_PASSWORD={}", expected_pass).as_str()))
+                        && env.iter().any(|v| v.as_str() == Some("PASSWORD_ACCESS=true"))
+                }).unwrap_or(false);
+            if !has_credentials { must_recreate = true; }
+        }
 
         if must_recreate {
             let _ = self.run_podman(&["stop", "-t", "5", "mc-ssh"]).await;
