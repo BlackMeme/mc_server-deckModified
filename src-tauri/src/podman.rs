@@ -360,7 +360,9 @@ impl PodmanEngine {
 
             let u_env = format!("USER_NAME={}", ssh_user);
             let p_env = format!("USER_PASSWORD={}", ssh_pass);
-            let ssh_vol_data = format!("{}:/servidor-mc:Z", data_path);
+            let sftp_home_data = self.ssh_config_dir.join("serveur-minecraft");
+            let _ = fs::create_dir_all(&sftp_home_data);
+            let ssh_vol_data = format!("{}:/config/serveur-minecraft:Z", data_path);
             let ssh_vol_conf = format!("{}:/config:Z", ssh_config_path);
 
             let ssh_args = vec![
@@ -400,7 +402,14 @@ impl PodmanEngine {
                 is_running = item.pointer("/State/Running").and_then(Value::as_bool).unwrap_or(false);
                 let pod = item.get("Pod").and_then(Value::as_str).unwrap_or("");
                 let pod_name = item.get("PodName").and_then(Value::as_str).unwrap_or("");
-                must_recreate = (!pod.is_empty() && pod != "0") || !pod_name.is_empty();
+                let expected_source = self.data_dir.to_string_lossy();
+                let has_data_mount = item.get("Mounts").and_then(Value::as_array).map(|mounts| {
+                    mounts.iter().any(|mount| {
+                        mount.get("Destination").and_then(Value::as_str) == Some("/config/serveur-minecraft")
+                            && mount.get("Source").and_then(Value::as_str) == Some(expected_source.as_ref())
+                    })
+                }).unwrap_or(false);
+                must_recreate = (!pod.is_empty() && pod != "0") || !pod_name.is_empty() || !has_data_mount;
             } else {
                 must_recreate = true;
             }
@@ -418,7 +427,9 @@ impl PodmanEngine {
             let password = if config.ssh_pass.is_empty() { "deckcraft123" } else { config.ssh_pass.as_str() };
             let user_env = format!("USER_NAME={}", user);
             let pass_env = format!("USER_PASSWORD={}", password);
-            let data_volume = format!("{}:/servidor-mc:Z", self.data_dir.to_string_lossy());
+            let sftp_home_data = self.ssh_config_dir.join("serveur-minecraft");
+            let _ = fs::create_dir_all(&sftp_home_data);
+            let data_volume = format!("{}:/config/serveur-minecraft:Z", self.data_dir.to_string_lossy());
             let config_volume = format!("{}:/config:Z", self.ssh_config_dir.to_string_lossy());
             let args = [
                 "run", "-d", "--name", "mc-ssh", "--restart", "unless-stopped",
