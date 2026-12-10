@@ -329,13 +329,15 @@ impl PodmanEngine {
         // Les archives de serveur (ZIP) fournissent déjà leur script de lancement et leurs
         // bibliothèques. Dans ce cas, on exécute ce script dans l'image Java sélectionnée
         // au lieu de demander à itzg de réinstaller un loader par-dessus les fichiers.
+        // Garder la commande possédée jusqu'à l'appel Podman : server_args contient une référence vers elle.
+        let command: String;
         if let Some(script) = config.custom_env.get("SERVER_PACK_START_SCRIPT") {
             if !["startserver.sh", "run.sh", "start.sh", "ServerStart.sh", "LaunchServer.sh"].contains(&script.as_str()) {
                 return Err("Script de démarrage d'archive non autorisé.".into());
             }
             server_args.extend_from_slice(&["--entrypoint", "bash"]);
             server_args.push(&image_name);
-            let command = format!("cd /data && printf 'eula=true\\n' > eula.txt && exec bash './{}' nogui", script);
+            command = format!("cd /data && printf 'eula=true\\n' > eula.txt && exec bash './{}' nogui", script);
             server_args.extend_from_slice(&["-lc", &command]);
         } else {
             server_args.push(&image_name);
