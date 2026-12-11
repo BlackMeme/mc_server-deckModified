@@ -202,6 +202,95 @@ fn set_install_progress(engine: &SharedPodmanEngine, phase: &str, percent: u8, m
     }
 }
 
+const SERVER_PROPERTY_KEYS: &[&str] = &[
+    "motd", "max-players", "difficulty", "gamemode", "pvp", "online-mode",
+    "white-list", "view-distance", "simulation-distance", "spawn-protection",
+    "enable-command-block", "allow-flight", "level-name", "generate-structures",
+    "allow-nether", "force-gamemode", "hardcore", "spawn-monsters", "spawn-animals",
+];
+
+fn read_server_properties(engine: &SharedPodmanEngine) -> Result<Value, String> {
+    let path = engine.data_dir.join("server.properties");
+    let raw = match fs::read_to_string(&path) {
+        Ok(value) => value,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(format!("Lecture de server.properties impossible : {}", error)),
+    };
+    let mut values = serde_json::Map::new();
+    for line in raw.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') { continue; }
+        if let Some((key, value)) = line.split_once('=') {
+            if SERVER_PROPERTY_KEYS.contains(&key.trim()) {
+                values.insert(key.trim().to_string(), Value::String(value.trim().to_string()));
+            }
+        }
+    }
+    Ok(Value::Object(values))
+}
+
+fn write_server_properties(engine: &SharedPodmanEngine, updates: &Value) -> Result<Value, String> {
+    let object = updates.as_object().ok_or("Paramètres invalides : objet JSON attendu")?;
+    let path = engine.data_dir.join("server.properties");
+    let existing = fs::read_to_string(&path).unwrap_or_default();
+    let mut lines: Vec<String> = existing.lines().map(str::to_string).collect();
+    let mut changed = std::collections::HashSet::new();
+    for (key, value) in object {
+        if !SERVER_PROPERTY_KEYS.contains(&key.as_str()) {
+            return Err(format!("Paramètre server.properties non autorisé : {}", key));
+        }
+        let value = value.as_str().or_else(|| value.as_i64().map(|_| "").filter(|_| false))
+            .map(str::to_string).unwrap_or_else(|| value.to_string());
+        if value.contains(['\\r', '\\n']) || value.len() > 1024 {
+            return Err(format!("Valeur invalide pour {}", key));
+        }
+        let mut found = false;
+        for line in &mut lines {
+            if line.trim_start().starts_with('#') { continue; }
+            if let Some((existing_key, _)) = line.split_once('=') {
+                if existing_key.trim() == key {
+                    *line = format!("{}={}", key, value);
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if !found { lines.push(format!("{}={}", key, value)); }
+        changed.insert(key.clone());
+    }
+    if let Some(parent) = path.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+    let mut content = lines.join("\\n");
+    content.push('\\n');
+    let temporary = path.with_extension("properties.tmp");
+    fs::write(&temporary, content).map_err(|e| format!("Écriture temporaire impossible : {}", e))?;
+    fs::rename(&temporary, &path).map_err(|e| format!("Enregistrement de server.properties impossible : {}", e))?;
+    read_server_properties(engine)
+}
+
+fn save_server_icon(engine: &SharedPodmanEngine, bytes: &[u8]) -> Result<Value, String> {
+    const PNG_SIGNATURE: &[u8; 8] = b"\\x89PNG\\r\\n\\x1a\\n";
+    if bytes.len() < 24 || bytes.len() > 256 * 1024 || &bytes[..8] != PNG_SIGNATURE {
+        return Err("Image refusée : sélectionne un PNG valide de 64 × 64 pixels (256 Kio maximum).".into());
+    }
+    let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    if width != 64 || height != 64 {
+        return Err(format!("Dimensions incorrectes : {} × {}. Minecraft exige une icône PNG de 64 × 64 pixels.", width, height));
+    }
+    fs::create_dir_all(&engine.data_dir).map_err(|e| e.to_string())?;
+    let destination = engine.data_dir.join("server-icon.png");
+    if destination.exists() {
+        let backup_dir = engine.base_dir.join("backups");
+        fs::create_dir_all(&backup_dir).map_err(|e| e.to_string())?;
+        let backup = backup_dir.join(format!("server-icon-{}.png", chrono::Utc::now().format("%Y%m%d-%H%M%S")));
+        fs::copy(&destination, backup).map_err(|e| format!("Sauvegarde de l'ancienne icône impossible : {}", e))?;
+    }
+    let temporary = engine.data_dir.join(".server-icon.png.tmp");
+    fs::write(&temporary, bytes).map_err(|e| format!("Écriture de l'icône impossible : {}", e))?;
+    fs::rename(&temporary, &destination).map_err(|e| format!("Installation de l'icône impossible : {}", e))?;
+    Ok(serde_json::json!({"message":"Icône installée. Redémarre Minecraft pour voir le changement.","filename":"server-icon.png","bytes":bytes.len(),"width":64,"height":64}))
+}
+
 fn safe_archive_relative(raw: &str) -> Result<PathBuf, String> {
     let path = Path::new(raw);
     if raw.is_empty() || raw.starts_with('/') || raw.contains('\\')
@@ -378,12 +467,14 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
         }
 
         set_install_progress(engine, "backup", 80, "Sauvegarde du monde et mémorisation du profil actuel…", false, false);
-        let _profile_snapshot = save_profile_snapshot(engine)?;
+        set_install_progress(engine, "backup", 65, "Sauvegarde du profil et du monde actuels…", false, false);
+    let _profile_snapshot = save_profile_snapshot(engine)?;
         let backup = create_world_backup(engine, "before-modrinth").await?;
         let backup_path = backup.to_string_lossy().to_string();
         let rollback = create_temporary_rollback(engine, "mrpack").await?;
         let rollback_path = rollback.to_string_lossy().to_string();
-        let data_path = engine.data_dir.to_string_lossy().to_string();
+        set_install_progress(engine, "copying", 82, "Installation des fichiers dans le dossier du serveur…", false, false);
+    let data_path = engine.data_dir.to_string_lossy().to_string();
         let stage_path = stage_root.to_string_lossy().to_string();
 
         set_install_progress(engine, "copying", 84, "Préparation du dossier serveur…", false, false);
@@ -476,12 +567,17 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
         return Err(format!("Copie ZIP créée mais permissions de lecture impossibles : {}", chmod_detail));
     }
 
+    set_install_progress(engine, "validation", 3, "Ouverture et vérification de l'archive Server Pack…", false, false);
     let extract_result = (|| -> Result<(), String> {
         let file = fs::File::open(&source_copy).map_err(|e| format!("Ouverture de l'archive copiée impossible : {}", e))?;
         let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("ZIP invalide : {}", e))?;
         if archive.len() == 0 || archive.len() > 20000 { return Err("Archive vide ou contenant trop d'entrées (maximum 20 000).".into()); }
         let mut total = 0u64;
         for i in 0..archive.len() {
+            if i == 0 || i % 100 == 0 || i + 1 == archive.len() {
+                let percent = 5 + (((i + 1) * 45) / archive.len().max(1)) as u8;
+                set_install_progress(engine, "extraction", percent, &format!("Extraction du Server Pack : {}/{} fichiers…", i + 1, archive.len()), false, false);
+            }
             let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
             total = total.saturating_add(entry.size());
             if total > 20 * 1024 * 1024 * 1024 { return Err("Archive refusée : plus de 20 Gio décompressés.".into()); }
@@ -544,6 +640,7 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
     let java_image = java_image_for_minecraft(&version);
     let loader_name = if is_atm10_aero { "NeoForge" } else { "Archive serveur" };
 
+    set_install_progress(engine, "preparation", 55, "Détection du script serveur et préparation du remplacement…", false, false);
     let status = runtime.block_on(engine.get_pod_status_detailed());
     let server_running = status.containers.get("mc-server").map(|c| c.status.eq_ignore_ascii_case("running")).unwrap_or(false);
     if server_running {
@@ -580,6 +677,7 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
         return Err(format!("Copie des fichiers serveur impossible. Sauvegarde : {}. Détail : {}", backup_path, detail));
     }
 
+    set_install_progress(engine, "configuration", 94, "Configuration du conteneur, du loader et de Java…", false, false);
     let mut config = config_old.clone();
     config.server_type = "CUSTOM".into();
     config.version = version.clone();
@@ -1065,16 +1163,20 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         }
     }
     let mut request_body = Vec::new();
-    if method == "POST" && target == "/api/command" {
-        if content_length == 0 || content_length > 4096 {
+    let body_limit = if method == "POST" && target == "/api/command" { Some(4096u64) }
+        else if method == "POST" && target == "/api/server-properties" { Some(16 * 1024u64) }
+        else if method == "PUT" && target == "/api/server-icon" { Some(256 * 1024u64) }
+        else { None };
+    if let Some(limit) = body_limit {
+        if content_length == 0 || content_length > limit {
             drop(reader);
-            response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":"Commande vide ou trop longue (maximum 4096 octets)."}).to_string());
+            response(&mut stream, "413 Payload Too Large", "application/json", &serde_json::json!({"error":format!("Corps vide ou trop volumineux (maximum {} octets).", limit)}).to_string());
             return;
         }
         request_body.resize(content_length as usize, 0);
         if let Err(error) = reader.read_exact(&mut request_body) {
             drop(reader);
-            response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":format!("Corps de commande incomplet : {}", error)}).to_string());
+            response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":format!("Corps de requête incomplet : {}", error)}).to_string());
             return;
         }
     }
@@ -1174,6 +1276,33 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         response(&mut stream, "200 OK", "application/json", &body);
         return;
     }
+    if method == "GET" && target == "/api/server-properties" {
+        match read_server_properties(&engine) {
+            Ok(data) => response(&mut stream, "200 OK", "application/json", &data.to_string()),
+            Err(error) => response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error}).to_string()),
+        }
+        return;
+    }
+    if method == "POST" && target == "/api/server-properties" {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        let running = runtime.ok().map(|rt| rt.block_on(engine.get_pod_status_detailed()).containers.get("mc-server").map(|c| c.status.eq_ignore_ascii_case("running")).unwrap_or(false)).unwrap_or(false);
+        if running {
+            response(&mut stream, "409 Conflict", "application/json", &serde_json::json!({"error":"Arrête Minecraft avant de modifier server.properties. Les changements seront pris en compte au prochain démarrage."}).to_string());
+        } else {
+            match serde_json::from_slice::<Value>(&request_body).map_err(|e| e.to_string()).and_then(|v| write_server_properties(&engine, &v)) {
+                Ok(data) => response(&mut stream, "200 OK", "application/json", &serde_json::json!({"message":"Paramètres enregistrés. Ils seront appliqués au prochain démarrage.","properties":data}).to_string()),
+                Err(error) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()),
+            }
+        }
+        return;
+    }
+    if method == "PUT" && target == "/api/server-icon" {
+        match save_server_icon(&engine, &request_body) {
+            Ok(data) => response(&mut stream, "200 OK", "application/json", &data.to_string()),
+            Err(error) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()),
+        }
+        return;
+    }
     if method == "GET" && target == "/api/imports" {
         response(&mut stream, "200 OK", "application/json", &list_import_files(&engine).to_string());
         return;
@@ -1202,12 +1331,19 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         return;
     }
     if method == "POST" && target.starts_with("/api/install-zip?filename=") {
+        set_install_progress(&engine, "queued", 1, "Installation du Server Pack demandée…", false, false);
         let filename = query_value(target, "filename");
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
         match runtime {
             Ok(rt) => match install_server_zip(&engine, &filename) {
-                Ok(data) => response(&mut stream, "200 OK", "application/json", &data.to_string()),
-                Err(error) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()),
+                Ok(data) => {
+                    set_install_progress(&engine, "complete", 100, "Installation terminée. Le serveur reste arrêté jusqu'à ton ordre.", true, false);
+                    response(&mut stream, "200 OK", "application/json", &data.to_string())
+                },
+                Err(error) => {
+                    set_install_progress(&engine, "error", 100, &error, true, true);
+                    response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string())
+                },
             },
             Err(error) => response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error.to_string()}).to_string()),
         }
