@@ -1022,6 +1022,8 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
     let mut content_length = 0u64;
     let mut auth = String::new();
     let mut upload_name = String::new();
+    let mut upload_offset: u64 = 0;
+    let mut upload_total: u64 = 0;
     let mut header_count = 0usize;
     loop {
         let mut line = String::new();
@@ -1034,6 +1036,8 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
                 "content-length" => content_length = value.trim().parse().unwrap_or(u64::MAX),
                 "authorization" => auth = value.trim().to_string(),
                 "x-upload-filename" => upload_name = value.trim().to_string(),
+                "x-upload-offset" => upload_offset = value.trim().parse().unwrap_or(u64::MAX),
+                "x-upload-total" => upload_total = value.trim().parse().unwrap_or(0),
                 _ => {}
             }
         }
@@ -1059,8 +1063,10 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
     }
 
     if method == "PUT" && target == "/api/upload" {
-        if content_length == 0 || content_length > MAX_UPLOAD_BYTES {
-            drop(reader); response(&mut stream, "413 Payload Too Large", "application/json", "{\"error\":\"Fichier vide ou supérieur à 8 Gio\"}"); return;
+        // Sequential 1 MiB HTTP chunks avoid keeping a multi-gigabyte request open
+        // across the entire Wi-Fi transfer. The final file appears only when complete.
+        if content_length == 0 || content_length > 2 * 1024 * 1024 {
+            drop(reader); response(&mut stream, "413 Payload Too Large", "application/json", "{\"error\":\"Bloc vide ou supérieur à 2 Mio\"}"); return;
         }
         let Some(name) = safe_upload_name(&upload_name) else {
             drop(reader); response(&mut stream, "400 Bad Request", "application/json", "{\"error\":\"Nom ou extension invalide. Formats acceptés : .mrpack, .zip, .rar\"}"); return;
@@ -1070,56 +1076,70 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
             drop(reader); response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible de préparer le dossier d'import : {}",e)}).to_string()); return;
         }
         let destination = inbox.join(&name);
+        let temp = inbox.join(format!(".{}.uploading", name));
+        let offset = upload_offset;
+        let total = upload_total;
+        if total == 0 || total > MAX_UPLOAD_BYTES || offset > total || content_length > total.saturating_sub(offset) {
+            drop(reader); response(&mut stream, "400 Bad Request", "application/json", "{\"error\":\"Métadonnées de transfert invalides\"}"); return;
+        }
         if destination.exists() {
             drop(reader); response(&mut stream, "409 Conflict", "application/json", "{\"error\":\"Un fichier portant ce nom existe déjà dans la boîte d'import\"}"); return;
         }
-        let temp = inbox.join(format!(".{}.{}.part", name, std::process::id()));
-        let mut output = match fs::OpenOptions::new().write(true).create_new(true).open(&temp) {
+        let mut options = fs::OpenOptions::new();
+        options.write(true);
+        if offset == 0 {
+            options.create(true).truncate(true);
+        } else {
+            let current_len = fs::metadata(&temp).map(|m| m.len()).unwrap_or(u64::MAX);
+            if current_len != offset {
+                drop(reader); response(&mut stream, "409 Conflict", "application/json", &serde_json::json!({"error":format!("Décalage incorrect : le serveur possède {} octets, le client en attend {}", current_len, offset)}).to_string()); return;
+            }
+            options.append(true);
+        }
+        let mut output = match options.open(&temp) {
             Ok(f) => f,
-            Err(e) => { drop(reader); response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible de créer le fichier temporaire : {}",e)}).to_string()); return; }
+            Err(e) => { drop(reader); response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible d'écrire le bloc temporaire : {}",e)}).to_string()); return; }
         };
-        // Les gros Server Packs peuvent prendre plusieurs minutes sur un réseau Wi-Fi.
-        // Le BufReader emprunte déjà le TcpStream : régler les timeouts via sa référence
-        // évite un second emprunt de stream qui provoquerait E0502.
-        let _ = reader.get_ref().set_read_timeout(Some(Duration::from_secs(15 * 60)));
-        let _ = reader.get_ref().set_write_timeout(Some(Duration::from_secs(120)));
+        let _ = reader.get_ref().set_read_timeout(Some(Duration::from_secs(120)));
         let mut remaining = content_length;
         let mut received = 0u64;
-        let mut buffer = [0u8; 256 * 1024];
+        let mut buffer = [0u8; 64 * 1024];
         let mut failed = None;
         while remaining > 0 {
             let take = std::cmp::min(remaining, buffer.len() as u64) as usize;
             match reader.read(&mut buffer[..take]) {
-                Ok(0) => { failed = Some("Connexion interrompue avant la fin du transfert".to_string()); break; }
+                Ok(0) => { failed = Some("Connexion interrompue avant la fin du bloc".to_string()); break; }
                 Ok(n) => {
-                    if let Err(e) = output.write_all(&buffer[..n]) { failed = Some(format!("Écriture interrompue après {} octets : {}", received, e)); break; }
+                    if let Err(e) = output.write_all(&buffer[..n]) { failed = Some(format!("Écriture interrompue : {}", e)); break; }
                     remaining -= n as u64;
                     received += n as u64;
                 }
-                Err(e) => { failed = Some(e.to_string()); break; }
+                Err(e) => { failed = Some(format!("Lecture du bloc impossible : {}", e)); break; }
             }
         }
-        // Continue à lire depuis le BufReader : il peut déjà contenir les premiers octets du corps HTTP.
-        // Lire directement depuis TcpStream après l’avoir abandonné ferait perdre ces octets.
         drop(reader);
         if let Some(error) = failed {
-            drop(output); let _ = fs::remove_file(&temp);
-            response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":format!("Transfert interrompu : {} octets reçus sur {}. {}", received, content_length, error)}).to_string()); return;
+            drop(output);
+            response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":format!("Bloc interrompu à l'offset {} : {} octets reçus sur {}. {}", offset, received, content_length, error)}).to_string()); return;
         }
         if let Err(e) = output.flush() {
-            drop(output); let _ = fs::remove_file(&temp);
-            response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":e.to_string()}).to_string()); return;
+            drop(output); response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Écriture du bloc impossible : {}",e)}).to_string()); return;
         }
         drop(output);
-        if let Err(e) = fs::rename(&temp, &destination) {
-            let _ = fs::remove_file(&temp);
-            response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible de finaliser le transfert : {}",e)}).to_string()); return;
+        let next_offset = offset + received;
+        if next_offset == total {
+            let actual = fs::metadata(&temp).map(|m|m.len()).unwrap_or(0);
+            if actual != total {
+                response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":format!("Taille finale incorrecte : {} sur {} octets",actual,total)}).to_string()); return;
+            }
+            if let Err(e) = fs::rename(&temp, &destination) {
+                response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible de finaliser le transfert : {}",e)}).to_string()); return;
+            }
+            #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; let _ = fs::set_permissions(&destination, fs::Permissions::from_mode(0o660)); }
+            response(&mut stream, "201 Created", "application/json", &serde_json::json!({"message":"Fichier reçu et vérifié","filename":name,"bytes":total,"path":destination.to_string_lossy()}).to_string());
+        } else {
+            response(&mut stream, "200 OK", "application/json", &serde_json::json!({"message":"Bloc reçu","received":next_offset,"total":total}).to_string());
         }
-        #[cfg(unix)] {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&destination, fs::Permissions::from_mode(0o660));
-        }
-        response(&mut stream, "201 Created", "application/json", &serde_json::json!({"message":"Fichier reçu", "filename":name, "bytes":content_length, "path":destination.to_string_lossy()}).to_string());
         return;
     }
 
