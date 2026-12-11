@@ -1076,6 +1076,7 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
             drop(reader); response(&mut stream, "413 Payload Too Large", "application/json", "{\"error\":\"Fichier vide ou supérieur à 8 Gio\"}"); return;
         }
         let Some(name) = safe_upload_name(&upload_name) else {
+            append_upload_log(&engine, &format!("Nom de fichier refusé : {:?}", upload_name));
             drop(reader); response(&mut stream, "400 Bad Request", "application/json", "{\"error\":\"Nom ou extension invalide. Formats acceptés : .mrpack, .zip, .rar\"}"); return;
         };
         let inbox = import_inbox();
@@ -1086,11 +1087,12 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         let destination = inbox.join(&name);
         let temp = inbox.join(format!(".{}.uploading", name));
         if destination.exists() {
+            append_upload_log(&engine, &format!("Fichier déjà présent : {}", name));
             drop(reader); response(&mut stream, "409 Conflict", "application/json", "{\"error\":\"Un fichier portant ce nom existe déjà dans la boîte d'import\"}"); return;
         }
         let mut output = match fs::OpenOptions::new().write(true).create(true).truncate(true).open(&temp) {
             Ok(f) => f,
-            Err(e) => { drop(reader); response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible de créer le fichier temporaire : {}",e)}).to_string()); return; }
+            Err(e) => { append_upload_log(&engine, &format!("Ouverture du fichier temporaire impossible : {}", e)); drop(reader); response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible de créer le fichier temporaire : {}",e)}).to_string()); return; }
         };
         // Large uploads can take many minutes over Wi-Fi. Timeout is per read,
         // so a slow but progressing transfer is not cut off by a short deadline.
