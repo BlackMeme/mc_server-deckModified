@@ -54,7 +54,7 @@ body {
   flex-direction: column;
   height: 100vh;
   width: 100vw;
-  background: radial-gradient(circle at 50% 0%, #152236 0%, #0c1017 70%);
+  background: radial-gradient(circle at 50% 0%, var(--bg-surface) 0%, var(--bg-main) 70%);
 }
 
 /* App Header */
@@ -1388,3 +1388,5 @@ html[data-theme="liquid-light"] .nav-tab{color:var(--text-muted)}
 html[data-theme="liquid-light"] .form-input,html[data-theme="liquid-light"] .form-select{color:var(--text-main)}
 @media(max-width:900px){.nav-tabs{width:70px;padding:12px 6px}.nav-tab{justify-content:center;padding:10px 4px;font-size:0;gap:0}.nav-tab span{display:none}.nav-tab .tab-icon{width:20px;height:20px}.main-body{margin-left:70px;padding:14px}}
 @media(max-width:620px){.app-header{padding:0 10px}.title-group .subtitle{display:none}.header-right{gap:6px}.lang-select-wrapper{padding:0 5px}.cards-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+@media(max-width:900px){.nav-tab[data-tab="worlds"] span:first-child,.nav-tab[data-tab="modpacks"] span:first-child{display:inline;font-size:20px}}
