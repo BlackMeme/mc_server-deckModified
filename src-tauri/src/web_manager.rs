@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde_json::Value;
 use sha1::Sha1;
 use sha2::{Digest, Sha512};
-use std::{fs, io::{BufRead, BufReader, Read, Write}, net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream}, path::{Path, PathBuf, Component}, sync::OnceLock, thread, time::Duration};
+use std::{fs, io::{BufRead, BufReader, Read, Write}, net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream}, path::{Path, PathBuf, Component}, sync::{Mutex, OnceLock}, thread, time::{Duration, Instant}};
 
 const WEB_PORT: u16 = 8787;
 const MAX_UPLOAD_BYTES: u64 = 8 * 1024 * 1024 * 1024;
@@ -743,18 +743,50 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
     Ok(serde_json::json!({"message":"Archive serveur installée. Le démarrage continue dans les logs.", "name":metadata["name"], "minecraft":version, "loader":loader_name, "java_image":java_image, "backup":backup_path, "filename":name}))
 }
 
+static PLAYER_STATUS_CACHE: OnceLock<Mutex<Option<(Instant, Value)>>> = OnceLock::new();
+
 async fn player_status(engine: &SharedPodmanEngine) -> Value {
-    let (ok, output) = engine.run_podman(&["exec", "mc-server", "rcon-cli", "list"]).await;
-    if ok {
-        if let Some(rest) = output.split("There are ").nth(1) {
-            let count = rest.split_whitespace().next().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
-            let names = rest.split_once(':').map(|(_, v)| v.trim()).unwrap_or("");
-            let players: Vec<&str> = if names.is_empty() { Vec::new() } else { names.split(", ").collect() };
-            let max = rest.split(" of ").nth(1).and_then(|v| v.split_whitespace().next()).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
-            return serde_json::json!({"available":true,"online":count,"max":max,"players":players,"source":"RCON"});
+    // Le tableau de bord interroge les joueurs toutes les quelques secondes.
+    // Mettre le résultat en cache évite d'ouvrir une nouvelle session RCON à chaque rafraîchissement.
+    let cache = PLAYER_STATUS_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if let Some((updated, value)) = guard.as_ref() {
+            if updated.elapsed() < Duration::from_secs(12) {
+                return value.clone();
+            }
         }
     }
-    serde_json::json!({"available":false,"online":0,"max":0,"players":[],"message":if ok { output } else { "Le serveur Minecraft n'est pas prêt ou RCON n'est pas encore disponible.".to_string() }})
+
+    let (ok, output) = engine.run_podman(&["exec", "mc-server", "rcon-cli", "list"]).await;
+    let result = if ok {
+        let clean = output.replace("\\u{1b}[0m", "");
+        if let Some(rest) = clean.split("There are ").nth(1) {
+            let count = rest.split_whitespace().next()
+                .and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+            // Vanilla répond habituellement « There are X of a max of Y players online ».
+            // Le mot « a » explique l'ancien affichage « ? » pour le maximum.
+            let max = rest.split("max of ").nth(1)
+                .or_else(|| rest.split(" of ").nth(1))
+                .and_then(|v| v.split_whitespace().next())
+                .and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+            let names = rest.split_once("online:")
+                .map(|(_, v)| v.trim())
+                .or_else(|| rest.split_once(':').map(|(_, v)| v.trim()))
+                .unwrap_or("");
+            let players: Vec<&str> = if names.is_empty() { Vec::new() }
+                else { names.split(", ").filter(|name| !name.is_empty()).collect() };
+            serde_json::json!({"available":true,"online":count,"max":max,"players":players,"source":"RCON"})
+        } else {
+            serde_json::json!({"available":false,"online":0,"max":0,"players":[],"message":"Réponse RCON inattendue : le nombre de joueurs n'a pas pu être lu."})
+        }
+    } else {
+        serde_json::json!({"available":false,"online":0,"max":0,"players":[],"message":"Le serveur Minecraft n'est pas prêt ou RCON n'est pas encore disponible."})
+    };
+
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((Instant::now(), result.clone()));
+    }
+    result
 }
 
 fn decode_query_value(raw: &str) -> String {
