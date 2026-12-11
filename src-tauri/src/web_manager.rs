@@ -209,13 +209,36 @@ const SERVER_PROPERTY_KEYS: &[&str] = &[
     "allow-nether", "force-gamemode", "hardcore", "spawn-monsters", "spawn-animals",
 ];
 
-fn read_server_properties(engine: &SharedPodmanEngine) -> Result<Value, String> {
-    let path = engine.data_dir.join("server.properties");
-    let raw = match fs::read_to_string(&path) {
-        Ok(value) => value,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(format!("Lecture de server.properties impossible : {}", error)),
-    };
+async fn read_container_data_file(engine: &SharedPodmanEngine, filename: &str) -> Result<String, String> {
+    let path = engine.data_dir.join(filename).to_string_lossy().to_string();
+    let (ok, output) = engine.run_podman(&["unshare", "cat", "--", &path]).await;
+    if ok { return Ok(output); }
+    if output.to_ascii_lowercase().contains("no such file") { return Ok(String::new()); }
+    Err(format!("Lecture de {} dans le volume Podman impossible : {}", filename, output))
+}
+
+async fn write_container_data_file(engine: &SharedPodmanEngine, filename: &str, bytes: &[u8]) -> Result<(), String> {
+    if !["server.properties", "server-icon.png"].contains(&filename) {
+        return Err("Nom de fichier de configuration non autorisé.".into());
+    }
+    let staging = engine.base_dir.join("staging");
+    fs::create_dir_all(&staging).map_err(|e| format!("Création du staging impossible : {}", e))?;
+    let temporary = staging.join(format!(".{}-{}.tmp", filename.replace('.', "-"), chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));
+    fs::write(&temporary, bytes).map_err(|e| format!("Écriture du fichier temporaire impossible : {}", e))?;
+    let source = temporary.to_string_lossy().to_string();
+    let destination = engine.data_dir.join(filename).to_string_lossy().to_string();
+    let (copied, detail) = engine.run_podman(&["unshare", "cp", "--", &source, &destination]).await;
+    let _ = fs::remove_file(&temporary);
+    if !copied {
+        return Err(format!("Écriture de {} dans le volume Podman impossible : {}", filename, detail));
+    }
+    let (chmod_ok, chmod_detail) = engine.run_podman(&["unshare", "chmod", "0644", &destination]).await;
+    if !chmod_ok { return Err(format!("Fichier copié, mais configuration des permissions de {} impossible : {}", filename, chmod_detail)); }
+    Ok(())
+}
+
+async fn read_server_properties(engine: &SharedPodmanEngine) -> Result<Value, String> {
+    let raw = read_container_data_file(engine, "server.properties").await?;
     let mut values = serde_json::Map::new();
     for line in raw.lines() {
         let line = line.trim();
@@ -229,10 +252,9 @@ fn read_server_properties(engine: &SharedPodmanEngine) -> Result<Value, String> 
     Ok(Value::Object(values))
 }
 
-fn write_server_properties(engine: &SharedPodmanEngine, updates: &Value) -> Result<Value, String> {
+async fn write_server_properties(engine: &SharedPodmanEngine, updates: &Value) -> Result<Value, String> {
     let object = updates.as_object().ok_or("Paramètres invalides : objet JSON attendu")?;
-    let path = engine.data_dir.join("server.properties");
-    let existing = fs::read_to_string(&path).unwrap_or_default();
+    let existing = read_container_data_file(engine, "server.properties").await?;
     let mut lines: Vec<String> = existing.lines().map(str::to_string).collect();
     for (key, value) in object {
         if !SERVER_PROPERTY_KEYS.contains(&key.as_str()) {
@@ -272,37 +294,30 @@ fn write_server_properties(engine: &SharedPodmanEngine, updates: &Value) -> Resu
         }
         if !found { lines.push(format!("{}={}", key, value)); }
     }
-    if let Some(parent) = path.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
     let mut content = lines.join("\n");
     content.push('\n');
-    let temporary = path.with_extension("properties.tmp");
-    fs::write(&temporary, content).map_err(|e| format!("Écriture temporaire impossible : {}", e))?;
-    fs::rename(&temporary, &path).map_err(|e| format!("Enregistrement de server.properties impossible : {}", e))?;
-    read_server_properties(engine)
+    write_container_data_file(engine, "server.properties", content.as_bytes()).await?;
+    read_server_properties(engine).await
 }
 
-fn save_server_icon(engine: &SharedPodmanEngine, bytes: &[u8]) -> Result<Value, String> {
+async fn save_server_icon(engine: &SharedPodmanEngine, bytes: &[u8]) -> Result<Value, String> {
     const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
     if bytes.len() < 24 || bytes.len() > 256 * 1024 || &bytes[..8] != PNG_SIGNATURE {
-        return Err("Image refusée : sélectionne un PNG valide de 64 × 64 pixels (256 Kio maximum).".into());
+        return Err("Image refusée : le navigateur doit fournir un PNG valide de 64 × 64 pixels (256 Kio maximum).".into());
     }
     let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
     let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
     if width != 64 || height != 64 {
-        return Err(format!("Dimensions incorrectes : {} × {}. Minecraft exige une icône PNG de 64 × 64 pixels.", width, height));
+        return Err(format!("Dimensions incorrectes : {} × {}. L'image doit être préparée en 64 × 64 pixels.", width, height));
     }
-    fs::create_dir_all(&engine.data_dir).map_err(|e| e.to_string())?;
-    let destination = engine.data_dir.join("server-icon.png");
-    if destination.exists() {
-        let backup_dir = engine.base_dir.join("backups");
-        fs::create_dir_all(&backup_dir).map_err(|e| e.to_string())?;
-        let backup = backup_dir.join(format!("server-icon-{}.png", chrono::Utc::now().format("%Y%m%d-%H%M%S")));
-        fs::copy(&destination, backup).map_err(|e| format!("Sauvegarde de l'ancienne icône impossible : {}", e))?;
-    }
-    let temporary = engine.data_dir.join(".server-icon.png.tmp");
-    fs::write(&temporary, bytes).map_err(|e| format!("Écriture de l'icône impossible : {}", e))?;
-    fs::rename(&temporary, &destination).map_err(|e| format!("Installation de l'icône impossible : {}", e))?;
-    Ok(serde_json::json!({"message":"Icône installée. Redémarre Minecraft pour voir le changement.","filename":"server-icon.png","bytes":bytes.len(),"width":64,"height":64}))
+    fs::create_dir_all(engine.base_dir.join("backups")).map_err(|e| e.to_string())?;
+    let destination = engine.data_dir.join("server-icon.png").to_string_lossy().to_string();
+    let backup_dir = engine.base_dir.join("backups");
+    let backup = backup_dir.join(format!("server-icon-{}.png", chrono::Utc::now().format("%Y%m%d-%H%M%S")));
+    let backup_raw = backup.to_string_lossy().to_string();
+    let (backed_up, _) = engine.run_podman(&["unshare", "cp", "--", &destination, &backup_raw]).await;
+    write_container_data_file(engine, "server-icon.png", bytes).await?;
+    Ok(serde_json::json!({"message":"Icône installée. L'image a été convertie en 64 × 64 pixels et les permissions du volume ont été prises en compte. Redémarre Minecraft pour voir le changement.","filename":"server-icon.png","bytes":bytes.len(),"width":64,"height":64,"previous_icon_backed_up":backed_up}))
 }
 
 fn safe_archive_relative(raw: &str) -> Result<PathBuf, String> {
