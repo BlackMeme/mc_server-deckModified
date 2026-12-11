@@ -667,7 +667,17 @@ impl PodmanEngine {
         let tail_str = tail_lines.to_string();
         let (ok, out) = self.run_podman(&["logs", "--tail", &tail_str, "mc-server"]).await;
         if ok {
-            Ok(out)
+            // Les ouvertures/fermetures RCON de rcon-cli sont du bruit technique
+            // généré par le polling du tableau de bord, pas des événements utiles.
+            let filtered = out.lines()
+                .filter(|line| {
+                    let is_rcon_lifecycle = line.contains("[RCON Listener #")
+                        || (line.contains("[RCON Client ") && (line.contains(" started") || line.contains(" shutting down")));
+                    !is_rcon_lifecycle
+                })
+                .collect::<Vec<_>>()
+                .join("\\n");
+            Ok(filtered)
         } else {
             Err(out)
         }
