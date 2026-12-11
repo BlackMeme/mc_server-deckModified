@@ -104,42 +104,48 @@ if(uploadInput&&uploadButton){
   const file=uploadInput.files[0];if(!file)return;
   if(file.size===0||file.size>8*1024*1024*1024){$('uploadStatus').textContent='Fichier vide ou supérieur à 8 Gio.';showErrorAnimation('Fichier non accepté','Le fichier est vide ou dépasse la limite de 8 Gio.');return}
   const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
-  const chunkSize=1024*1024;
-  let offset=0;
   uploadButton.disabled=true;
   $('uploadProgress').style.width='0%';$('uploadPercent').textContent='0 %';
-  $('uploadStatus').textContent='Préparation du transfert par blocs de 1 Mio…';
-  const sendChunk=(blob,chunkOffset)=>new Promise((resolve,reject)=>{
-   const xhr=new XMLHttpRequest();xhr.open('PUT','/api/upload');xhr.timeout=120000;
-   xhr.setRequestHeader('Authorization','Bearer '+token);
-   xhr.setRequestHeader('X-Upload-Filename',safeName);
-   xhr.setRequestHeader('X-Upload-Offset',String(chunkOffset));
-   xhr.setRequestHeader('X-Upload-Total',String(file.size));
-   xhr.setRequestHeader('Content-Type','application/octet-stream');
-   xhr.upload.onprogress=e=>{if(e.lengthComputable){const sent=chunkOffset+e.loaded;const p=Math.min(99,Math.floor(sent/file.size*100));$('uploadProgress').style.width=p+'%';$('uploadPercent').textContent=p+' %';$('uploadStatus').textContent=(sent/1024/1024).toFixed(1)+' / '+(file.size/1024/1024).toFixed(1)+' Mio · bloc '+(Math.floor(chunkOffset/chunkSize)+1)+' · '+p+' %'}};
-   xhr.onload=()=>{let data={};try{data=JSON.parse(xhr.responseText)}catch(_){}
-    if((xhr.status===200&&data.received===chunkOffset+blob.size)||(xhr.status===201&&data.bytes===file.size)){resolve(data)}
-    else reject(new Error(data.error||'Réponse du serveur inattendue (HTTP '+xhr.status+')'));
-   };
-   xhr.onerror=()=>reject(new Error('Connexion interrompue pendant le bloc commençant à '+(chunkOffset/1024/1024).toFixed(1)+' Mio.'));
-   xhr.ontimeout=()=>reject(new Error('Délai dépassé pendant le bloc à '+(chunkOffset/1024/1024).toFixed(1)+' Mio.'));
-   xhr.send(blob);
-  });
-  try{
-   while(offset<file.size){
-    const end=Math.min(offset+chunkSize,file.size);
-    const result=await sendChunk(file.slice(offset,end),offset);
-    offset=end;
-    const p=Math.floor(offset/file.size*100);
+  $('uploadStatus').textContent='Envoi direct du fichier…';
+  const xhr=new XMLHttpRequest();
+  xhr.open('PUT','/api/upload');
+  xhr.timeout=0;
+  xhr.setRequestHeader('Authorization','Bearer '+token);
+  xhr.setRequestHeader('X-Upload-Filename',safeName);
+  xhr.setRequestHeader('Content-Type','application/octet-stream');
+  xhr.upload.onprogress=e=>{
+   if(e.lengthComputable){
+    const p=Math.min(99,Math.floor(e.loaded/file.size*100));
     $('uploadProgress').style.width=p+'%';$('uploadPercent').textContent=p+' %';
-    $('uploadStatus').textContent=(offset/1024/1024).toFixed(1)+' / '+(file.size/1024/1024).toFixed(1)+' Mio · '+p+' %';
-    if(result.filename){$('uploadStatus').textContent='Fichier reçu et vérifié : '+result.filename+' · '+(result.bytes/1024/1024).toFixed(1)+' Mio';}
+    $('uploadStatus').textContent=(e.loaded/1024/1024).toFixed(1)+' / '+(file.size/1024/1024).toFixed(1)+' Mio · '+p+' %';
    }
-   $('uploadProgress').style.width='100%';$('uploadPercent').textContent='100 %';uploadInput.value='';await refreshImports();
-  }catch(e){
-   $('uploadStatus').textContent='Échec après '+(offset/1024/1024).toFixed(1)+' Mio : '+e.message;
-   showErrorAnimation('Échec du transfert du modpack',e.message+' Le fichier temporaire sera remplacé lors du prochain essai.');
-  }finally{uploadButton.disabled=!uploadInput.files.length}
+  };
+  xhr.onload=async()=>{
+   let data={};try{data=JSON.parse(xhr.responseText)}catch(_){}
+   if(xhr.status===201&&data.bytes===file.size){
+    $('uploadProgress').style.width='100%';$('uploadPercent').textContent='100 %';
+    $('uploadStatus').textContent='Fichier reçu et vérifié : '+data.filename+' · '+(data.bytes/1024/1024).toFixed(1)+' Mio';
+    uploadInput.value='';await refreshImports();
+   }else{
+    const message=data.error||'Réponse du serveur inattendue (HTTP '+xhr.status+')';
+    $('uploadStatus').textContent='Échec du transfert : '+message;
+    showErrorAnimation('Échec du transfert du modpack',message);
+   }
+   uploadButton.disabled=!uploadInput.files.length;
+  };
+  xhr.onerror=()=>{
+   const message='La connexion au gestionnaire web a été interrompue pendant l’envoi. Vérifie que le gestionnaire est toujours ouvert puis réessaie.';
+   $('uploadStatus').textContent='Échec du transfert : '+message;
+   showErrorAnimation('Échec du transfert du modpack',message);
+   uploadButton.disabled=!uploadInput.files.length;
+  };
+  xhr.ontimeout=()=>{
+   const message='Le délai d’envoi a expiré. Le transfert n’a pas été validé.';
+   $('uploadStatus').textContent='Échec du transfert : '+message;
+   showErrorAnimation('Échec du transfert du modpack',message);
+   uploadButton.disabled=!uploadInput.files.length;
+  };
+  xhr.send(file);
  });
 }
 async function copyText(value){if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(value);return}const area=document.createElement('textarea');area.value=value;area.setAttribute('readonly','');area.style.position='fixed';area.style.opacity='0';document.body.appendChild(area);area.select();const ok=document.execCommand('copy');area.remove();if(!ok)throw new Error('Le navigateur a refusé la copie. Sélectionne et copie le texte manuellement.')}
