@@ -613,11 +613,19 @@ impl PodmanEngine {
             return Ok(String::new());
         }
 
+        let status = self.get_pod_status_detailed().await;
+        let server_state = status.containers.get("mc-server").map(|c| c.status.as_str()).unwrap_or("absent");
+        if !server_state.eq_ignore_ascii_case("running") {
+            return Err(format!("Le serveur Minecraft n'est pas démarré (état : {}). Les commandes RCON sont disponibles uniquement lorsque Minecraft fonctionne.", server_state));
+        }
+
         let (ok, out) = self.run_podman(&["exec", "mc-server", "rcon-cli", clean_cmd]).await;
         if ok {
             Ok(out)
+        } else if out.contains("connection refused") || out.contains("Connection refused") {
+            Err("Le conteneur Minecraft fonctionne, mais son port RCON 25575 refuse la connexion. Le prochain démarrage configure automatiquement enable-rcon=true, rcon.port=25575 et le mot de passe RCON du gestionnaire. Arrête puis redémarre le serveur pour appliquer cette correction.".into())
         } else {
-            Err(format!("Error RCON: {}", out))
+            Err(format!("Échec de la commande RCON : {}", out))
         }
     }
 
