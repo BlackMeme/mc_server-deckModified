@@ -1306,9 +1306,13 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         return;
     }
     if method == "GET" && target == "/api/server-properties" {
-        match read_server_properties(&engine) {
-            Ok(data) => response(&mut stream, "200 OK", "application/json", &data.to_string()),
-            Err(error) => response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error}).to_string()),
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime {
+            Ok(rt) => match rt.block_on(read_server_properties(&engine)) {
+                Ok(data) => response(&mut stream, "200 OK", "application/json", &data.to_string()),
+                Err(error) => response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error}).to_string()),
+            },
+            Err(error) => response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error.to_string()}).to_string()),
         }
         return;
     }
@@ -1318,17 +1322,28 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         if running {
             response(&mut stream, "409 Conflict", "application/json", &serde_json::json!({"error":"Arrête Minecraft avant de modifier server.properties. Les changements seront pris en compte au prochain démarrage."}).to_string());
         } else {
-            match serde_json::from_slice::<Value>(&request_body).map_err(|e| e.to_string()).and_then(|v| write_server_properties(&engine, &v)) {
-                Ok(data) => response(&mut stream, "200 OK", "application/json", &serde_json::json!({"message":"Paramètres enregistrés. Ils seront appliqués au prochain démarrage.","properties":data}).to_string()),
-                Err(error) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()),
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+            match runtime {
+                Ok(rt) => match serde_json::from_slice::<Value>(&request_body).map_err(|e| e.to_string()) {
+                    Ok(values) => match rt.block_on(write_server_properties(&engine, &values)) {
+                        Ok(data) => response(&mut stream, "200 OK", "application/json", &serde_json::json!({"message":"Paramètres enregistrés. Ils seront appliqués au prochain démarrage.","properties":data}).to_string()),
+                        Err(error) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()),
+                    },
+                    Err(error) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()),
+                },
+                Err(error) => response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error.to_string()}).to_string()),
             }
         }
         return;
     }
     if method == "PUT" && target == "/api/server-icon" {
-        match save_server_icon(&engine, &request_body) {
-            Ok(data) => response(&mut stream, "200 OK", "application/json", &data.to_string()),
-            Err(error) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()),
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime {
+            Ok(rt) => match rt.block_on(save_server_icon(&engine, &request_body)) {
+                Ok(data) => response(&mut stream, "200 OK", "application/json", &data.to_string()),
+                Err(error) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()),
+            },
+            Err(error) => response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error.to_string()}).to_string()),
         }
         return;
     }
