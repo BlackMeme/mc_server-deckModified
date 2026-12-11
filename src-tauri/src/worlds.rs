@@ -6,7 +6,7 @@ use zip::ZipArchive;
 
 const MAX_WORLD_ARCHIVE_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 
-fn safe_world_name(name: &str) -> Result<(), String> {
+pub fn validate_world_name(name: &str) -> Result<(), String> {
     let n = name.trim();
     if n.is_empty() || n.len() > 48 || n == "." || n == ".."
         || !n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
@@ -35,7 +35,7 @@ fn find_level_dat(root: &Path) -> Result<PathBuf, String> {
     }
 }
 
-fn extract_world_zip(archive_path: &Path, destination: &Path) -> Result<PathBuf, String> {
+pub fn extract_world_zip_to(archive_path: &Path, destination: &Path) -> Result<PathBuf, String> {
     let file = File::open(archive_path).map_err(|e| format!("Ouverture du ZIP impossible: {e}"))?;
     let mut archive = ZipArchive::new(file).map_err(|e| format!("Archive ZIP invalide: {e}"))?;
     let mut total = 0u64;
@@ -64,7 +64,7 @@ fn extract_world_zip(archive_path: &Path, destination: &Path) -> Result<PathBuf,
 }
 
 pub fn import_world_zip(data_dir: &Path, archive_path: &Path, world_name: &str) -> Result<String, String> {
-    safe_world_name(world_name)?;
+    validate_world_name(world_name)?;
     if !archive_path.is_file() || archive_path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("zip")) != Some(true) {
         return Err("Sélectionne une archive .zip contenant un monde Minecraft.".into());
     }
@@ -74,7 +74,7 @@ pub fn import_world_zip(data_dir: &Path, archive_path: &Path, world_name: &str) 
     if staging.exists() { fs::remove_dir_all(&staging).map_err(|e| e.to_string())?; }
     fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
 
-    let extracted_world = match extract_world_zip(archive_path, &staging) {
+    let extracted_world = match extract_world_zip_to(archive_path, &staging) {
         Ok(p) => p,
         Err(e) => { let _ = fs::remove_dir_all(&staging); return Err(e); }
     };
