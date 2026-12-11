@@ -935,6 +935,64 @@ async fn install_modrinth_version(engine: &SharedPodmanEngine, version_id: &str)
     install_mrpack(engine, &safe_name).await
 }
 
+async fn import_world_from_inbox(engine: &SharedPodmanEngine, filename: &str, world_name: &str) -> Result<Value, String> {
+    let name = safe_upload_name(filename).filter(|n| n.to_ascii_lowercase().ends_with(".zip"))
+        .ok_or("Sélectionne un fichier ZIP contenant un monde Minecraft.")?;
+    crate::worlds::validate_world_name(world_name)?;
+    let source = find_import_file(engine, &name);
+    if !source.is_file() { return Err("Archive introuvable. Envoie d'abord le ZIP dans l'onglet Mondes.".into()); }
+
+    let status = engine.get_pod_status_detailed().await;
+    if status.containers.get("mc-server").map(|c| c.status.eq_ignore_ascii_case("running")).unwrap_or(false) {
+        engine.stop_pod().await.map_err(|e| format!("Arrêt du serveur impossible avant import du monde : {}", e))?;
+    }
+
+    let properties = read_container_data_file(engine, "server.properties").await.unwrap_or_default();
+    let mut current_backup = None;
+    if properties.lines().any(|line| line.starts_with("level-name=")) {
+        current_backup = Some(create_world_backup(engine, "before-world-import").await?);
+    }
+
+    let stamp = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
+    let staging = engine.base_dir.join("staging").join(format!("world-import-{}-{}", std::process::id(), stamp));
+    fs::create_dir_all(&staging).map_err(|e| format!("Création du dossier temporaire impossible : {}", e))?;
+    let extracted = match crate::worlds::extract_world_zip_to(&source, &staging) {
+        Ok(path) => path,
+        Err(error) => { let _ = fs::remove_dir_all(&staging); return Err(error); }
+    };
+
+    let destination = engine.data_dir.join(world_name).to_string_lossy().to_string();
+    let source_path = extracted.to_string_lossy().to_string();
+    let mut replaced_backup = None;
+    let (exists, _) = engine.run_podman(&["unshare", "test", "-d", &destination]).await;
+    if exists {
+        let backups = engine.base_dir.join("backups");
+        fs::create_dir_all(&backups).map_err(|e| e.to_string())?;
+        let backup = backups.join(format!("world-{}-before-import-{}.tar", world_name, chrono::Utc::now().format("%Y%m%d-%H%M%S")));
+        let backup_raw = backup.to_string_lossy().to_string();
+        let data_raw = engine.data_dir.to_string_lossy().to_string();
+        let (saved, detail) = engine.run_podman(&["unshare", "tar", "-C", &data_raw, "-cpf", &backup_raw, world_name]).await;
+        if !saved { let _ = fs::remove_dir_all(&staging); return Err(format!("Sauvegarde du monde existant impossible : {}", detail)); }
+        replaced_backup = Some(backup);
+        let (removed, detail) = engine.run_podman(&["unshare", "rm", "-rf", "--", &destination]).await;
+        if !removed { let _ = fs::remove_dir_all(&staging); return Err(format!("Impossible de remplacer l'ancien dossier monde : {}", detail)); }
+    }
+    let (copied, detail) = engine.run_podman(&["unshare", "cp", "-a", "--", &source_path, &destination]).await;
+    let _ = fs::remove_dir_all(&staging);
+    if !copied { return Err(format!("Copie du monde dans le volume Podman impossible : {}", detail)); }
+
+    let update = serde_json::json!({"level-name":world_name});
+    write_server_properties(engine, &update).await
+        .map_err(|e| format!("Monde copié, mais impossible de sélectionner le monde dans server.properties : {}", e))?;
+    let _ = fs::remove_file(&source);
+    Ok(serde_json::json!({
+        "message":format!("Monde '{}' importé. Le serveur reste arrêté.", world_name),
+        "world":world_name,
+        "previous_world_backup":current_backup.map(|p|p.file_name().unwrap_or_default().to_string_lossy().to_string()),
+        "replaced_world_backup":replaced_backup.map(|p|p.file_name().unwrap_or_default().to_string_lossy().to_string())
+    }))
+}
+
 fn list_import_files(engine: &SharedPodmanEngine) -> Value {
     let mut files = Vec::new();
     for inbox in [import_inbox(), engine.base_dir.join("web-imports")] {
@@ -1194,6 +1252,7 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
     let mut request_body = Vec::new();
     let body_limit = if method == "POST" && target == "/api/command" { Some(4096u64) }
         else if method == "POST" && target == "/api/server-properties" { Some(16 * 1024u64) }
+        else if method == "POST" && target == "/api/world-import" { Some(16 * 1024u64) }
         else if method == "PUT" && target == "/api/server-icon" { Some(256 * 1024u64) }
         else { None };
     if let Some(limit) = body_limit {
@@ -1363,6 +1422,24 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         }
         return;
     }
+    if method == "POST" && target == "/api/world-import" {
+        let parsed: Value = match serde_json::from_slice(&request_body) {
+            Ok(value) => value,
+            Err(error) => { response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":format!("JSON invalide : {}", error)}).to_string()); return; }
+        };
+        let filename = parsed.get("filename").and_then(Value::as_str).unwrap_or("");
+        let world_name = parsed.get("world_name").and_then(Value::as_str).unwrap_or("");
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime {
+            Ok(rt) => match rt.block_on(import_world_from_inbox(&engine, filename, world_name)) {
+                Ok(data) => response(&mut stream, "200 OK", "application/json", &data.to_string()),
+                Err(error) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()),
+            },
+            Err(error) => response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error.to_string()}).to_string()),
+        }
+        return;
+    }
+
     if method == "POST" && target == "/api/backup-world" {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
         match runtime {
