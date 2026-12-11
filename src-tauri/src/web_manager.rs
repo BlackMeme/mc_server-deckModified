@@ -428,9 +428,19 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
     let stage = stage_parent.join(format!("server-zip-{}-{}", std::process::id(), chrono::Utc::now().timestamp()));
     if stage.exists() { fs::remove_dir_all(&stage).map_err(|e| e.to_string())?; }
     fs::create_dir_all(&stage).map_err(|e| format!("Préparation de l'extraction impossible : {}", e))?;
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()
+        .map_err(|e| format!("Runtime Podman indisponible : {}", e))?;
+    let source_copy = stage_parent.join(format!("server-zip-{}-{}.source.zip", std::process::id(), chrono::Utc::now().timestamp()));
+    let source_raw = source.to_string_lossy().to_string();
+    let source_copy_raw = source_copy.to_string_lossy().to_string();
+    let (copied_source, copy_detail) = runtime.block_on(engine.run_podman(&["unshare", "cp", "--", &source_raw, &source_copy_raw]));
+    if !copied_source {
+        let _ = fs::remove_dir_all(&stage);
+        return Err(format!("Impossible de lire l'archive reçue via SFTP : {}", copy_detail));
+    }
 
     let extract_result = (|| -> Result<(), String> {
-        let file = fs::File::open(&source).map_err(|e| e.to_string())?;
+        let file = fs::File::open(&source_copy).map_err(|e| format!("Ouverture de l'archive copiée impossible : {}", e))?;
         let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("ZIP invalide : {}", e))?;
         if archive.len() == 0 || archive.len() > 20000 { return Err("Archive vide ou contenant trop d'entrées (maximum 20 000).".into()); }
         let mut total = 0u64;
@@ -455,6 +465,7 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
         }
         Ok(())
     })();
+    let _ = fs::remove_file(&source_copy);
     if let Err(error) = extract_result {
         let _ = fs::remove_dir_all(&stage);
         return Err(error);
@@ -496,8 +507,6 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
     let java_image = java_image_for_minecraft(&version);
     let loader_name = if is_atm10_aero { "NeoForge" } else { "Archive serveur" };
 
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()
-        .map_err(|e| format!("Runtime Podman indisponible : {}", e))?;
     let status = runtime.block_on(engine.get_pod_status_detailed());
     let server_running = status.containers.get("mc-server").map(|c| c.status.eq_ignore_ascii_case("running")).unwrap_or(false);
     if server_running {
