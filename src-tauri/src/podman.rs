@@ -489,9 +489,41 @@ impl PodmanEngine {
         else { Err(format!("Minecraft a changé d'état, mais SFTP n'a pas pu démarrer : {}", detail)) }
     }
 
+    /// Active RCON dans le fichier de configuration persistant avant chaque démarrage.
+    /// Important pour les Server Packs ZIP qui contournent l'entrypoint de l'image itzg.
+    async fn ensure_rcon_properties(&self) -> Result<(), String> {
+        let properties_path = self.data_dir.join("server.properties").to_string_lossy().to_string();
+        let (read_ok, current) = self.run_podman(&["unshare", "cat", "--", &properties_path]).await;
+        let mut content = if read_ok { current } else if current.to_lowercase().contains("no such file") { String::new() }
+            else { return Err(format!("Lecture de server.properties avant démarrage impossible : {}", current)); };
+        for (key, value) in [("enable-rcon", "true"), ("rcon.port", "25575"), ("rcon.password", "deckcraft")] {
+            let prefix = format!("{}=", key);
+            let mut found = false;
+            let mut lines = content.lines().map(str::to_string).collect::<Vec<_>>();
+            for line in &mut lines {
+                if line.starts_with(&prefix) { *line = format!("{}{}", prefix, value); found = true; break; }
+            }
+            if !found { lines.push(format!("{}{}", prefix, value)); }
+            content = lines.join("\n");
+        }
+        content.push('\n');
+        let staging = self.base_dir.join("staging");
+        fs::create_dir_all(&staging).map_err(|e| format!("Création du staging RCON impossible : {}", e))?;
+        let temporary = staging.join(format!("server-properties-rcon-{}.tmp", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));
+        fs::write(&temporary, content).map_err(|e| format!("Préparation de server.properties impossible : {}", e))?;
+        let source = temporary.to_string_lossy().to_string();
+        let (copied, detail) = self.run_podman(&["unshare", "cp", "--", &source, &properties_path]).await;
+        let _ = fs::remove_file(&temporary);
+        if !copied { return Err(format!("Activation de RCON impossible dans le volume serveur : {}", detail)); }
+        let (chmod_ok, detail) = self.run_podman(&["unshare", "chmod", "0644", &properties_path]).await;
+        if !chmod_ok { return Err(format!("Configuration des permissions RCON impossible : {}", detail)); }
+        Ok(())
+    }
+
     /// Inicia el pod existente
     pub async fn start_pod(&self) -> Result<String, String> {
         let _guard = self.operation_lock.lock().await;
+        self.ensure_rcon_properties().await?;
         let (mut ok, mut out) = self.run_podman(&["pod", "start", "mc-pod"]).await;
 
         // Auto-heal si el proceso pause de Podman quedó huérfano tras suspensión o reinicio de SteamOS
@@ -554,6 +586,7 @@ impl PodmanEngine {
     pub async fn restart_pod(&self) -> Result<String, String> {
         let _guard = self.operation_lock.lock().await;
         let _ = self.run_podman(&["pod", "stop", "-t", "10", "mc-pod"]).await;
+        self.ensure_rcon_properties().await?;
         let (mut ok, mut out) = self.run_podman(&["pod", "start", "mc-pod"]).await;
 
         if !ok && (out.contains("system migrate") || out.contains("no such process") || out.contains("invalid internal status")) {
