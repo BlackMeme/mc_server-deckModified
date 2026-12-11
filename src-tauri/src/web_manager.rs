@@ -1010,6 +1010,14 @@ fn sftp_diagnostic(engine: &SharedPodmanEngine) -> Value {
     })
 }
 
+fn append_upload_log(engine: &SharedPodmanEngine, message: &str) {
+    use std::io::Write as _;
+    let path = engine.base_dir.join("web_upload.log");
+    if let Some(parent) = path.parent() { let _ = fs::create_dir_all(parent); }
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "[{}] {}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), message);
+    }
+}
 fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEngine, secret: &str) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
@@ -1059,9 +1067,12 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
     }
 
     if method == "PUT" && target == "/api/upload" {
+        append_upload_log(&engine, &format!("Requête reçue depuis {} : fichier={}, Content-Length={} octets", peer, upload_name, content_length));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(600)));
         // Stream the whole file directly to disk. This avoids browser/server chunk
         // handshakes and keeps memory usage bounded even for multi-gigabyte packs.
         if content_length == 0 || content_length > MAX_UPLOAD_BYTES {
+            append_upload_log(&engine, &format!("Taille refusée : {} octets", content_length));
             drop(reader); response(&mut stream, "413 Payload Too Large", "application/json", "{\"error\":\"Fichier vide ou supérieur à 8 Gio\"}"); return;
         }
         let Some(name) = safe_upload_name(&upload_name) else {
@@ -1069,6 +1080,7 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         };
         let inbox = import_inbox();
         if let Err(e) = fs::create_dir_all(&inbox) {
+            append_upload_log(&engine, &format!("Création du dossier du transfert impossible : {}", e));
             drop(reader); response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible de préparer le dossier d'import : {}",e)}).to_string()); return;
         }
         let destination = inbox.join(&name);
@@ -1101,29 +1113,40 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         }
         drop(reader);
         if let Some(error) = failed {
+            append_upload_log(&engine, &format!("Lecture interrompue après {} / {} octets : {}", received, content_length, error));
             drop(output);
             let _ = fs::remove_file(&temp);
             response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":format!("Transfert interrompu : {} octets reçus sur {}. {}", received, content_length, error)}).to_string()); return;
         }
         if let Err(e) = output.flush().and_then(|_| output.sync_all()) {
+            append_upload_log(&engine, &format!("Synchronisation disque impossible après réception complète : {}", e));
             drop(output); let _ = fs::remove_file(&temp);
             response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Écriture finale impossible : {}",e)}).to_string()); return;
         }
         drop(output);
         let actual = fs::metadata(&temp).map(|m|m.len()).unwrap_or(0);
         if actual != content_length {
+            append_upload_log(&engine, &format!("Taille finale incorrecte : {} / {} octets", actual, content_length));
             let _ = fs::remove_file(&temp);
             response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":format!("Taille finale incorrecte : {} sur {} octets",actual,content_length)}).to_string()); return;
         }
         if let Err(e) = fs::rename(&temp, &destination) {
+            append_upload_log(&engine, &format!("Renommage final impossible : {}", e));
             let _ = fs::remove_file(&temp);
             response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible de finaliser le transfert : {}",e)}).to_string()); return;
         }
         #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; let _ = fs::set_permissions(&destination, fs::Permissions::from_mode(0o660)); }
+        append_upload_log(&engine, &format!("Transfert terminé : {} ({} octets)", name, content_length));
         response(&mut stream, "201 Created", "application/json", &serde_json::json!({"message":"Fichier reçu et vérifié","filename":name,"bytes":content_length,"path":destination.to_string_lossy()}).to_string());
         return;
     }
 
+    if method == "GET" && target == "/api/upload-log" {
+        let path = engine.base_dir.join("web_upload.log");
+        let logs = fs::read_to_string(path).unwrap_or_else(|_| "Aucun journal de transfert pour le moment.".into());
+        response(&mut stream, "200 OK", "application/json", &serde_json::json!({"logs":logs}).to_string());
+        return;
+    }
     if method == "GET" && target == "/api/install-progress" {
         let path = install_progress_path(&engine);
         let body = fs::read_to_string(path).unwrap_or_else(|_| serde_json::json!({"phase":"idle","percent":0,"message":"Aucune installation en cours.","done":true,"error":false}).to_string());
