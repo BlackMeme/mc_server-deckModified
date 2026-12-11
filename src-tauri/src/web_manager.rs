@@ -240,7 +240,17 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
         set_install_progress(engine, "error", 100, &message, true, true);
         return Err(message);
     }
-    set_install_progress(engine, "validation", 2, "Ouverture et vérification du manifeste Modrinth…", false, false);
+    // Les fichiers créés dans l'espace utilisateur Podman peuvent garder un mode 0600
+    // et un UID mappé inaccessible au processus hôte/Flatpak. Rendre la copie lisible
+    // par le processus hôte (l'archive ne contient que des fichiers publics du pack).
+    let (readable, chmod_detail) = engine.run_podman(&["unshare", "chmod", "0644", "--", &source_copy_raw]).await;
+    if !readable {
+        let message = format!("Copie du modpack créée mais impossible de corriger ses permissions de lecture : {}", chmod_detail);
+        let _ = fs::remove_file(&source_copy);
+        set_install_progress(engine, "error", 100, &message, true, true);
+        return Err(message);
+    }
+    set_install_progress(engine, "validation", 3, "Ouverture et vérification du manifeste Modrinth…", false, false);
     let manifest = match validate_mrpack(&source_copy, Some(engine)) {
         Ok(value) => value,
         Err(error) => {
@@ -440,6 +450,12 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
     if !copied_source {
         let _ = fs::remove_dir_all(&stage);
         return Err(format!("Impossible de lire l'archive reçue via SFTP : {}", copy_detail));
+    }
+    let (readable, chmod_detail) = runtime.block_on(engine.run_podman(&["unshare", "chmod", "0644", "--", &source_copy_raw]));
+    if !readable {
+        let _ = fs::remove_dir_all(&stage);
+        let _ = fs::remove_file(&source_copy);
+        return Err(format!("Copie ZIP créée mais permissions de lecture impossibles : {}", chmod_detail));
     }
 
     let extract_result = (|| -> Result<(), String> {
@@ -797,13 +813,14 @@ fn list_import_files() -> Value {
 fn save_profile_snapshot(engine: &SharedPodmanEngine) -> Result<Option<PathBuf>, String> {
     let metadata_path = engine.base_dir.join("active_modpack.json");
     let metadata = match fs::read_to_string(&metadata_path) {
-        Ok(raw) => match serde_json::from_str::<Value>(&raw) { Ok(value) => value, Err(_) => return Ok(None) },
-        Err(_) => return Ok(None),
+        Ok(raw) => match serde_json::from_str::<Value>(&raw) { Ok(value) => value, Err(_) => Value::Null },
+        Err(_) => Value::Null,
     };
     let profiles_dir = engine.base_dir.join("profiles");
     fs::create_dir_all(&profiles_dir).map_err(|e| format!("Création du dossier des profils impossible : {}", e))?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    let safe_name = metadata.get("name").and_then(Value::as_str).unwrap_or("serveur")
+    let fallback_name = format!("serveur-minecraft-{}", engine.load_config().version);
+    let safe_name = metadata.get("name").and_then(Value::as_str).unwrap_or(&fallback_name)
         .chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
         .collect::<String>();
     let path = profiles_dir.join(format!("{}-{}.json", safe_name.trim_matches('-'), stamp));
@@ -1110,6 +1127,14 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
     }
     if method == "GET" && target == "/api/backups" {
         response(&mut stream, "200 OK", "application/json", &list_server_backups(&engine).to_string());
+        return;
+    }
+    if method == "POST" && target == "/api/profile-save" {
+        match save_profile_snapshot(&engine) {
+            Ok(Some(path)) => response(&mut stream, "201 Created", "application/json", &serde_json::json!({"message":"Profil léger mémorisé","filename":path.file_name().and_then(|n| n.to_str()).unwrap_or("profile.json")}).to_string()),
+            Ok(None) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":"Impossible de mémoriser le profil."}).to_string()),
+            Err(error) => response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error}).to_string()),
+        }
         return;
     }
     if method == "POST" && target == "/api/backup-world" {
