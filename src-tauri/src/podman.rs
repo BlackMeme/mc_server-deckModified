@@ -676,7 +676,7 @@ impl PodmanEngine {
                     !is_rcon_lifecycle
                 })
                 .collect::<Vec<_>>()
-                .join("\\n");
+                .join("\n");
             Ok(filtered)
         } else {
             Err(out)
