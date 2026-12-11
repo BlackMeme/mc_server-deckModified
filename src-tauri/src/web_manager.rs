@@ -234,14 +234,15 @@ fn write_server_properties(engine: &SharedPodmanEngine, updates: &Value) -> Resu
     let path = engine.data_dir.join("server.properties");
     let existing = fs::read_to_string(&path).unwrap_or_default();
     let mut lines: Vec<String> = existing.lines().map(str::to_string).collect();
-    let mut changed = std::collections::HashSet::new();
     for (key, value) in object {
         if !SERVER_PROPERTY_KEYS.contains(&key.as_str()) {
             return Err(format!("Paramètre server.properties non autorisé : {}", key));
         }
-        let value = value.as_str().or_else(|| value.as_i64().map(|_| "").filter(|_| false))
-            .map(str::to_string).unwrap_or_else(|| value.to_string());
-        if value.contains(['\\r', '\\n']) || value.len() > 1024 {
+        let value = match value {
+            Value::String(text) => text.clone(),
+            other => other.to_string(),
+        };
+        if value.contains('\r') || value.contains('\n') || value.len() > 1024 {
             return Err(format!("Valeur invalide pour {}", key));
         }
         let mut found = false;
@@ -256,11 +257,10 @@ fn write_server_properties(engine: &SharedPodmanEngine, updates: &Value) -> Resu
             }
         }
         if !found { lines.push(format!("{}={}", key, value)); }
-        changed.insert(key.clone());
     }
     if let Some(parent) = path.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
-    let mut content = lines.join("\\n");
-    content.push('\\n');
+    let mut content = lines.join("\n");
+    content.push('\n');
     let temporary = path.with_extension("properties.tmp");
     fs::write(&temporary, content).map_err(|e| format!("Écriture temporaire impossible : {}", e))?;
     fs::rename(&temporary, &path).map_err(|e| format!("Enregistrement de server.properties impossible : {}", e))?;
@@ -268,7 +268,7 @@ fn write_server_properties(engine: &SharedPodmanEngine, updates: &Value) -> Resu
 }
 
 fn save_server_icon(engine: &SharedPodmanEngine, bytes: &[u8]) -> Result<Value, String> {
-    const PNG_SIGNATURE: &[u8; 8] = b"\\x89PNG\\r\\n\\x1a\\n";
+    const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
     if bytes.len() < 24 || bytes.len() > 256 * 1024 || &bytes[..8] != PNG_SIGNATURE {
         return Err("Image refusée : sélectionne un PNG valide de 64 × 64 pixels (256 Kio maximum).".into());
     }
