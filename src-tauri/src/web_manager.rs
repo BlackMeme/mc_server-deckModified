@@ -353,6 +353,8 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
         let _profile_snapshot = save_profile_snapshot(engine)?;
         let backup = create_world_backup(engine, "before-modrinth").await?;
         let backup_path = backup.to_string_lossy().to_string();
+        let rollback = create_temporary_rollback(engine, "mrpack").await?;
+        let rollback_path = rollback.to_string_lossy().to_string();
         let data_path = engine.data_dir.to_string_lossy().to_string();
         let stage_path = stage_root.to_string_lossy().to_string();
 
@@ -362,7 +364,7 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
         let (copied, output) = engine.run_podman(&["unshare", "cp", "-a", &format!("{}/.", stage_path), &format!("{}/", data_path)]).await;
         if !copied {
             let _ = engine.run_podman(&["unshare", "find", &data_path, "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "--", "{}", "+"]).await;
-            let (restored, restore_output) = engine.run_podman(&["unshare", "tar", "-C", &data_path, "-xpf", &backup_path]).await;
+            let (restored, restore_output) = engine.run_podman(&["unshare", "tar", "-C", &data_path, "-xpf", &rollback_path]).await;
             return Err(format!("Copie des fichiers du modpack impossible : {}. Restauration {} : {}", output, if restored {"OK"} else {"ÉCHEC"}, restore_output));
         }
 
@@ -380,11 +382,12 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
         if let Err(error) = engine.deploy_server(config).await {
             let _ = engine.stop_pod().await;
             let _ = engine.run_podman(&["unshare", "find", &data_path, "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "--", "{}", "+"]).await;
-            let (restored, restore_output) = engine.run_podman(&["unshare", "tar", "-C", &data_path, "-xpf", &backup_path]).await;
-            let rollback = engine.deploy_server(old_config).await;
+            let (restored, restore_output) = engine.run_podman(&["unshare", "tar", "-C", &data_path, "-xpf", &rollback_path]).await;
+            let rollback_deploy = engine.deploy_server(old_config).await;
             return Err(format!("Configuration du serveur impossible : {}. Restauration {} : {}. Retour à l'ancienne configuration : {}",
-                error, if restored {"OK"} else {"ÉCHEC"}, restore_output, if rollback.is_ok() {"OK"} else {"ÉCHEC"}));
+                error, if restored {"OK"} else {"ÉCHEC"}, restore_output, if rollback_deploy.is_ok() {"OK"} else {"ÉCHEC"}));
         }
+        let _ = fs::remove_file(&rollback);
 
         let metadata = serde_json::json!({
             "name": pack_name, "minecraft": minecraft,
@@ -524,6 +527,11 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
         Err(error) => { let _ = fs::remove_dir_all(&stage); return Err(error); }
     };
     let backup_path = backup.to_string_lossy().to_string();
+    let rollback = match runtime.block_on(create_temporary_rollback(engine, "server-zip")) {
+        Ok(path) => path,
+        Err(error) => { let _ = fs::remove_dir_all(&stage); return Err(error); }
+    };
+    let rollback_path = rollback.to_string_lossy().to_string();
     let data_path = engine.data_dir.to_string_lossy().to_string();
     let stage_path = server_root.to_string_lossy().to_string();
     let (cleared, detail) = runtime.block_on(engine.run_podman(&["unshare", "find", &data_path, "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "--", "{}", "+"]));
@@ -533,7 +541,7 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
     }
     let (copied, detail) = runtime.block_on(engine.run_podman(&["unshare", "cp", "-a", &format!("{}/.", stage_path), &format!("{}/", data_path)]));
     if !copied {
-        let _ = runtime.block_on(engine.run_podman(&["unshare", "tar", "-C", &data_path, "-xpf", &backup_path]));
+        let _ = runtime.block_on(engine.run_podman(&["unshare", "tar", "-C", &data_path, "-xpf", &rollback_path]));
         let _ = fs::remove_dir_all(&stage);
         return Err(format!("Copie des fichiers serveur impossible. Sauvegarde : {}. Détail : {}", backup_path, detail));
     }
@@ -551,10 +559,11 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
     if let Err(error) = runtime.block_on(engine.deploy_server(config)) {
         let _ = runtime.block_on(engine.stop_pod());
         let _ = runtime.block_on(engine.run_podman(&["unshare", "find", &data_path, "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "--", "{}", "+"]));
-        let (restored, restore_detail) = runtime.block_on(engine.run_podman(&["unshare", "tar", "-C", &data_path, "-xpf", &backup_path]));
+        let (restored, restore_detail) = runtime.block_on(engine.run_podman(&["unshare", "tar", "-C", &data_path, "-xpf", &rollback_path]));
         let _ = fs::remove_dir_all(&stage);
         return Err(format!("Déploiement du ZIP impossible : {}. Restauration {} : {}", error, if restored { "OK" } else { "ÉCHEC" }, restore_detail));
     }
+    let _ = fs::remove_file(&rollback_path);
 
     let _ = fs::remove_dir_all(&stage);
     let metadata = serde_json::json!({
@@ -812,6 +821,21 @@ fn save_profile_snapshot(engine: &SharedPodmanEngine) -> Result<Option<PathBuf>,
     fs::write(&path, serde_json::to_vec_pretty(&snapshot).map_err(|e| e.to_string())?)
         .map_err(|e| format!("Enregistrement du profil impossible : {}", e))?;
     Ok(Some(path))
+}
+
+async fn create_temporary_rollback(engine: &SharedPodmanEngine, prefix: &str) -> Result<PathBuf, String> {
+    let staging = engine.base_dir.join("staging");
+    fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%f");
+    let rollback = staging.join(format!("{}-rollback-{}.tar", prefix, stamp));
+    let data_path = engine.data_dir.to_string_lossy().to_string();
+    let rollback_path = rollback.to_string_lossy().to_string();
+    let (ok, output) = engine.run_podman(&["unshare", "tar", "-C", &data_path, "-cpf", &rollback_path, "."]).await;
+    if !ok {
+        let _ = fs::remove_file(&rollback);
+        return Err(format!("Snapshot temporaire de sécurité impossible ; aucun fichier remplacé : {}", output));
+    }
+    Ok(rollback)
 }
 
 async fn create_world_backup(engine: &SharedPodmanEngine, prefix: &str) -> Result<PathBuf, String> {
