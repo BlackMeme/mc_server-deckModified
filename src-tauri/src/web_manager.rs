@@ -1003,7 +1003,7 @@ fn sftp_diagnostic(engine: &SharedPodmanEngine) -> Value {
         "port": 2222,
         "username": sftp_username,
         "password": sftp_password,
-        "remote_path": "/serveur-minecraft",
+        "remote_path": "/config/serveur-minecraft",
         "message": format!("{} {}", repair_message, message),
         "logs": logs,
         "checked_at": chrono::Local::now().format("%H:%M:%S").to_string()
