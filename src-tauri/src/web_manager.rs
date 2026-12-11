@@ -57,12 +57,18 @@ fn import_inbox() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("minecraft-server").join("data").join(".modpack-imports")
 }
 
-fn validate_mrpack(path: &std::path::Path) -> Result<Value, String> {
+fn validate_mrpack(path: &std::path::Path, progress_engine: Option<&SharedPodmanEngine>) -> Result<Value, String> {
     let file = fs::File::open(path).map_err(|e| format!("Impossible d'ouvrir le modpack : {}", e))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Archive MRPACK invalide : {}", e))?;
     if archive.len() > 20000 { return Err("Archive refusée : trop de fichiers".into()); }
     let mut total_uncompressed = 0u64;
     for position in 0..archive.len() {
+        if position == 0 || position % 250 == 0 || position + 1 == archive.len() {
+            if let Some(engine) = progress_engine {
+                let percent = 2 + ((position + 1) * 5 / archive.len().max(1)) as u8;
+                set_install_progress(engine, "validation", percent, &format!("Vérification de l'archive : {}/{} entrées…", position + 1, archive.len()), false, false);
+            }
+        }
         let entry = archive.by_index(position).map_err(|e| format!("Entrée ZIP invalide : {}", e))?;
         let entry_name = entry.name();
         if entry_name.starts_with('/') || entry_name.chars().any(|ch| ch == char::from(92))
@@ -118,7 +124,7 @@ pub fn active_modpack_info(engine: &SharedPodmanEngine) -> Option<Value> {
     let mut config = engine.load_config();
     let local_path = config.custom_env.get("MODRINTH_MODPACK")?.strip_prefix("/data/")?.to_string();
     let archive_path = engine.data_dir.join(&local_path);
-    let manifest = validate_mrpack(&archive_path).ok()?;
+    let manifest = validate_mrpack(&archive_path, None).ok()?;
     let dependencies = manifest.get("dependencies")?.as_object()?;
     let minecraft = dependencies.get("minecraft")?.as_str()?.to_string();
     let (loader_name, loader_version) = ["neoforge", "forge", "fabric-loader", "quilt-loader"].iter()
@@ -216,9 +222,33 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
     let name = safe_upload_name(filename).filter(|n| n.to_ascii_lowercase().ends_with(".mrpack"))
         .ok_or("Nom de fichier MRPACK invalide")?;
     let source = import_inbox().join(&name);
-    if !source.is_file() { return Err("Fichier introuvable dans la boîte d'import".into()); }
-    set_install_progress(engine, "validation", 2, "Vérification du manifeste Modrinth…", false, false);
-    let manifest = validate_mrpack(&source)?;
+    if !source.exists() { return Err("Fichier introuvable dans la boîte d'import. Vérifie que le transfert SFTP est terminé.".into()); }
+
+    // Les fichiers déposés par le conteneur SFTP rootless peuvent appartenir à un UID
+    // mappé et être illisibles depuis le processus Flatpak. podman unshare les copie
+    // dans un staging appartenant à l'utilisateur hôte avant toute lecture.
+    let stage_root = engine.base_dir.join("staging").join(format!("mrpack-{}-{}", std::process::id(), chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));
+    let stage_parent = stage_root.parent().ok_or("Dossier temporaire invalide")?;
+    fs::create_dir_all(stage_parent).map_err(|e| format!("Création du staging impossible : {}", e))?;
+    let source_copy = stage_root.with_extension("source.mrpack");
+    let source_raw = source.to_string_lossy().to_string();
+    let source_copy_raw = source_copy.to_string_lossy().to_string();
+    set_install_progress(engine, "permissions", 1, "Accès au fichier reçu via l'espace Podman…", false, false);
+    let (copied_source, copy_detail) = engine.run_podman(&["unshare", "cp", "--", &source_raw, &source_copy_raw]).await;
+    if !copied_source {
+        let message = format!("Impossible de lire le fichier reçu depuis SFTP via Podman : {}. Vérifie les droits du dossier .modpack-imports.", copy_detail);
+        set_install_progress(engine, "error", 100, &message, true, true);
+        return Err(message);
+    }
+    set_install_progress(engine, "validation", 2, "Ouverture et vérification du manifeste Modrinth…", false, false);
+    let manifest = match validate_mrpack(&source_copy, Some(engine)) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = fs::remove_file(&source_copy);
+            set_install_progress(engine, "error", 100, &error, true, true);
+            return Err(error);
+        }
+    };
     let pack_name = manifest.get("name").and_then(Value::as_str).unwrap_or("Modpack Minecraft").to_string();
     let dependencies = manifest.get("dependencies").and_then(Value::as_object).ok_or("Dépendances du modpack absentes")?;
     let minecraft = dependencies.get("minecraft").and_then(Value::as_str).ok_or("Version Minecraft absente")?.to_string();
@@ -234,7 +264,6 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
     };
     let java_image = java_image_for_minecraft(&minecraft);
 
-    let stage_root = engine.base_dir.join("staging").join(format!("mrpack-{}-{}", std::process::id(), chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));
     if stage_root.exists() { fs::remove_dir_all(&stage_root).map_err(|e| e.to_string())?; }
     fs::create_dir_all(&stage_root).map_err(|e| format!("Création du dossier temporaire impossible : {}", e))?;
     let result = async {
@@ -304,8 +333,8 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
         }
 
         set_install_progress(engine, "overrides", 72, "Installation des configurations et fichiers du modpack…", false, false);
-        extract_mrpack_overrides(&source, "overrides/", &stage_root)?;
-        extract_mrpack_overrides(&source, "server-overrides/", &stage_root)?;
+        extract_mrpack_overrides(&source_copy, "overrides/", &stage_root)?;
+        extract_mrpack_overrides(&source_copy, "server-overrides/", &stage_root)?;
         // Conserver le point de montage de la boîte SFTP après remplacement du dossier data.
         fs::create_dir_all(stage_root.join(".modpack-imports")).map_err(|e| e.to_string())?;
 
@@ -378,6 +407,7 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
         }))
     }.await;
     let _ = fs::remove_dir_all(&stage_root);
+    let _ = fs::remove_file(&source_copy);
     match result {
         Ok(value) => {
             set_install_progress(engine, "complete", 100, "Installation terminée. Le serveur reste arrêté jusqu'à ton ordre.", true, false);
@@ -934,7 +964,7 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         let Some(name) = safe_upload_name(&upload_name) else {
             response(&mut stream, "400 Bad Request", "application/json", "{\"error\":\"Nom ou extension invalide. Formats acceptés : .mrpack, .zip, .rar\"}"); return;
         };
-        let inbox = dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("minecraft-server").join("imports").join("inbox");
+        let inbox = import_inbox();
         if let Err(e) = fs::create_dir_all(&inbox) {
             response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible de préparer le dossier d'import : {}",e)}).to_string()); return;
         }
