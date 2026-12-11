@@ -1079,6 +1079,17 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         response(&mut stream, "200 OK", "application/json", &list_server_backups(&engine).to_string());
         return;
     }
+    if method == "POST" && target == "/api/backup-world" {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime {
+            Ok(rt) => match rt.block_on(create_world_backup(&engine, "manual")) {
+                Ok(path) => response(&mut stream, "201 Created", "application/json", &serde_json::json!({"message":"Sauvegarde du monde créée","filename":path.file_name().and_then(|n| n.to_str()).unwrap_or("backup.tar")}).to_string()),
+                Err(error) => response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error}).to_string()),
+            },
+            Err(error) => response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error.to_string()}).to_string()),
+        }
+        return;
+    }
     if method == "POST" && target.starts_with("/api/install-zip?filename=") {
         let filename = query_value(target, "filename");
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
