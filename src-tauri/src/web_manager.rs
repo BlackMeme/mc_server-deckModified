@@ -254,7 +254,7 @@ fn write_server_properties(engine: &SharedPodmanEngine, updates: &Value) -> Resu
             "pvp" | "online-mode" | "white-list" | "enable-command-block" | "allow-flight"
             | "generate-structures" | "allow-nether" | "force-gamemode" | "hardcore"
             | "spawn-monsters" | "spawn-animals" => ["true", "false"].contains(&value.as_str()),
-            "level-name" => !value.is_empty() && !value.contains('/') && !value.contains('\\\\') && value != "." && value != "..",
+            "level-name" => !value.is_empty() && !value.contains('/') && !value.contains('\\') && value != "." && value != "..",
             "motd" => value.chars().count() <= 120,
             _ => true,
         };
