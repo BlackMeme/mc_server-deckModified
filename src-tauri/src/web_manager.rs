@@ -1020,7 +1020,7 @@ fn append_upload_log(engine: &SharedPodmanEngine, message: &str) {
 }
 fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEngine, secret: &str) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(600)));
     let mut reader = BufReader::with_capacity(16 * 1024, &mut stream);
     let mut request_line = String::new();
     if reader.read_line(&mut request_line).is_err() || request_line.is_empty() { return; }
@@ -1068,7 +1068,6 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
 
     if method == "PUT" && target == "/api/upload" {
         append_upload_log(&engine, &format!("Requête reçue depuis {} : fichier={}, Content-Length={} octets", peer, upload_name, content_length));
-        let _ = stream.set_write_timeout(Some(Duration::from_secs(600)));
         // Stream the whole file directly to disk. This avoids browser/server chunk
         // handshakes and keeps memory usage bounded even for multi-gigabyte packs.
         if content_length == 0 || content_length > MAX_UPLOAD_BYTES {
