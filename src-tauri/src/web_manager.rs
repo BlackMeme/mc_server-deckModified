@@ -1080,23 +1080,29 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
             Ok(f) => f,
             Err(e) => { response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible de créer le fichier temporaire : {}",e)}).to_string()); return; }
         };
+        // Les gros Server Packs peuvent prendre plusieurs minutes sur un réseau Wi-Fi.
+        // Le timeout court utilisé pour les requêtes API ne doit pas interrompre un upload.
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(15 * 60)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(120)));
         let mut remaining = content_length;
-        let mut buffer = [0u8; 64 * 1024];
+        let mut received = 0u64;
+        let mut buffer = [0u8; 256 * 1024];
         let mut failed = None;
         while remaining > 0 {
             let take = std::cmp::min(remaining, buffer.len() as u64) as usize;
             match stream.read(&mut buffer[..take]) {
                 Ok(0) => { failed = Some("Connexion interrompue avant la fin du transfert".to_string()); break; }
                 Ok(n) => {
-                    if let Err(e) = output.write_all(&buffer[..n]) { failed = Some(e.to_string()); break; }
+                    if let Err(e) = output.write_all(&buffer[..n]) { failed = Some(format!("Écriture interrompue après {} octets : {}", received, e)); break; }
                     remaining -= n as u64;
+                    received += n as u64;
                 }
                 Err(e) => { failed = Some(e.to_string()); break; }
             }
         }
         if let Some(error) = failed {
             drop(output); let _ = fs::remove_file(&temp);
-            response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()); return;
+            response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":format!("Transfert interrompu : {} octets reçus sur {}. {}", received, content_length, error)}).to_string()); return;
         }
         if let Err(e) = output.flush() {
             drop(output); let _ = fs::remove_file(&temp);
