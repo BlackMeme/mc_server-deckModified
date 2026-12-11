@@ -342,7 +342,10 @@ impl PodmanEngine {
             }
             server_args.extend_from_slice(&["--entrypoint", "bash"]);
             server_args.push(&image_name);
-            command = format!("cd /data && printf 'eula=true\\n' > eula.txt && exec bash './{}' nogui", script);
+            // Les Server Packs ZIP lancent leur propre Java et contournent l'entrypoint itzg.
+            // Activer RCON explicitement dans server.properties avant de lancer leur script,
+            // sinon rcon-cli répond "connection refused" et les commandes web échouent.
+            command = format!("cd /data && printf 'eula=true\\n' > eula.txt && touch server.properties && set_prop() {{ if grep -q \"^$1=\" server.properties; then sed -i \"s|^$1=.*|$1=$2|\" server.properties; else printf '%s=%s\\n' \"$1\" \"$2\" >> server.properties; fi; }}; set_prop enable-rcon true; set_prop rcon.port 25575; set_prop rcon.password deckcraft; exec bash './{}' nogui", script);
             server_args.extend_from_slice(&["-lc", &command]);
         } else {
             server_args.push(&image_name);
