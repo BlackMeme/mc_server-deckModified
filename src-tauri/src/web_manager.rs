@@ -349,17 +349,12 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
             return Err("Le serveur Minecraft tourne encore. Aucun fichier actif n'a été remplacé.".into());
         }
 
-        set_install_progress(engine, "backup", 80, "Sauvegarde complète du serveur actuel…", false, false);
-        fs::create_dir_all(engine.base_dir.join("backups")).map_err(|e| e.to_string())?;
-        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%f");
-        let backup = engine.base_dir.join("backups").join(format!("before-modrinth-{}.tar", stamp));
-        let data_path = engine.data_dir.to_string_lossy().to_string();
+        set_install_progress(engine, "backup", 80, "Sauvegarde du monde et mémorisation du profil actuel…", false, false);
+        let _profile_snapshot = save_profile_snapshot(engine)?;
+        let backup = create_world_backup(engine, "before-modrinth").await?;
         let backup_path = backup.to_string_lossy().to_string();
+        let data_path = engine.data_dir.to_string_lossy().to_string();
         let stage_path = stage_root.to_string_lossy().to_string();
-        let (backed_up, output) = engine.run_podman(&["unshare", "mkdir", "-p", &data_path]).await;
-        if !backed_up { return Err(format!("Préparation Podman impossible : {}", output)); }
-        let (backed_up, output) = engine.run_podman(&["unshare", "tar", "-C", &data_path, "-cpf", &backup_path, "."]).await;
-        if !backed_up { return Err(format!("Sauvegarde impossible ; aucun fichier remplacé : {}", output)); }
 
         set_install_progress(engine, "copying", 84, "Préparation du dossier serveur…", false, false);
         let (cleared, output) = engine.run_podman(&["unshare", "find", &data_path, "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "--", "{}", "+"]).await;
@@ -514,18 +509,14 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
         return Err("Minecraft tourne encore après la demande d'arrêt. Aucun fichier n'a été remplacé.".into());
     }
 
-    fs::create_dir_all(engine.base_dir.join("backups")).map_err(|e| e.to_string())?;
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%f");
-    let backup = engine.base_dir.join("backups").join(format!("before-zip-{}.tar", stamp));
-    let data_path = engine.data_dir.to_string_lossy().to_string();
+    let _profile_snapshot = save_profile_snapshot(engine)?;
+    let backup = match runtime.block_on(create_world_backup(engine, "before-zip")) {
+        Ok(path) => path,
+        Err(error) => { let _ = fs::remove_dir_all(&stage); return Err(error); }
+    };
     let backup_path = backup.to_string_lossy().to_string();
+    let data_path = engine.data_dir.to_string_lossy().to_string();
     let stage_path = server_root.to_string_lossy().to_string();
-
-    let (backed_up, detail) = runtime.block_on(engine.run_podman(&["unshare", "tar", "-C", &data_path, "-cpf", &backup_path, "."]));
-    if !backed_up {
-        let _ = fs::remove_dir_all(&stage);
-        return Err(format!("Sauvegarde impossible ; aucun fichier remplacé : {}", detail));
-    }
     let (cleared, detail) = runtime.block_on(engine.run_podman(&["unshare", "find", &data_path, "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "--", "{}", "+"]));
     if !cleared {
         let _ = fs::remove_dir_all(&stage);
@@ -785,21 +776,83 @@ fn list_import_files() -> Value {
     Value::Array(files)
 }
 
+fn save_profile_snapshot(engine: &SharedPodmanEngine) -> Result<Option<PathBuf>, String> {
+    let metadata_path = engine.base_dir.join("active_modpack.json");
+    let metadata = match fs::read_to_string(&metadata_path) {
+        Ok(raw) => match serde_json::from_str::<Value>(&raw) { Ok(value) => value, Err(_) => return Ok(None) },
+        Err(_) => return Ok(None),
+    };
+    let profiles_dir = engine.base_dir.join("profiles");
+    fs::create_dir_all(&profiles_dir).map_err(|e| format!("Création du dossier des profils impossible : {}", e))?;
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let safe_name = metadata.get("name").and_then(Value::as_str).unwrap_or("serveur")
+        .chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .collect::<String>();
+    let path = profiles_dir.join(format!("{}-{}.json", safe_name.trim_matches('-'), stamp));
+    let mut config = serde_json::to_value(engine.load_config()).map_err(|e| e.to_string())?;
+    if let Some(object) = config.as_object_mut() {
+        object.insert("ssh_pass".into(), Value::String(String::new()));
+        object.insert("playit_key".into(), Value::String(String::new()));
+    }
+    let snapshot = serde_json::json!({
+        "kind": "profile",
+        "saved_at": chrono::Utc::now().to_rfc3339(),
+        "modpack": metadata,
+        "server_config": config
+    });
+    fs::write(&path, serde_json::to_vec_pretty(&snapshot).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("Enregistrement du profil impossible : {}", e))?;
+    Ok(Some(path))
+}
+
+async fn create_world_backup(engine: &SharedPodmanEngine, prefix: &str) -> Result<PathBuf, String> {
+    let backups_dir = engine.base_dir.join("backups");
+    fs::create_dir_all(&backups_dir).map_err(|e| e.to_string())?;
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%f");
+    let backup = backups_dir.join(format!("{}-world-{}.tar", prefix, stamp));
+    let data_path = engine.data_dir.to_string_lossy().to_string();
+
+    // Lire level-name dans l'espace Podman pour respecter les UID rootless.
+    let properties_path = engine.data_dir.join("server.properties").to_string_lossy().to_string();
+    let (properties_ok, properties) = engine.run_podman(&["unshare", "cat", &properties_path]).await;
+    let world_name = if properties_ok {
+        properties.lines().find_map(|line| line.strip_prefix("level-name="))
+            .filter(|value| !value.is_empty() && !value.contains("..") && !value.starts_with('/'))
+            .unwrap_or("world")
+    } else { "world" };
+    let backup_path = backup.to_string_lossy().to_string();
+    let (ok, output) = engine.run_podman(&[
+        "unshare", "tar", "--ignore-failed-read", "-C", &data_path, "-cpf", &backup_path,
+        world_name, "server.properties", "ops.json", "whitelist.json", "banned-players.json", "banned-ips.json"
+    ]).await;
+    if !ok {
+        let _ = fs::remove_file(&backup);
+        return Err(format!("Sauvegarde du monde impossible : {}", output));
+    }
+    Ok(backup)
+}
+
 fn list_server_backups(engine: &SharedPodmanEngine) -> Value {
     let dir = engine.base_dir.join("backups");
     let mut backups = Vec::new();
-    if let Ok(entries) = fs::read_dir(dir) {
+    if let Ok(entries) = fs::read_dir(&dir) {
         for entry in entries.flatten() {
             if let Ok(meta) = entry.metadata() {
-                if meta.is_file() {
+                if meta.is_file() && entry.file_name().to_string_lossy().ends_with(".tar") {
                     let filename = entry.file_name().to_string_lossy().to_string();
-                    if filename.ends_with(".tar") || filename.ends_with(".tar.gz") {
-                        backups.push(serde_json::json!({
-                            "filename": filename,
-                            "bytes": meta.len(),
-                            "modified": meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)
-                        }));
-                    }
+                    backups.push(serde_json::json!({"kind":"world","filename":filename,"bytes":meta.len(),"modified":meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)}));
+                }
+            }
+        }
+    }
+    let profiles_dir = engine.base_dir.join("profiles");
+    if let Ok(entries) = fs::read_dir(profiles_dir) {
+        for entry in entries.flatten() {
+            if let Ok(meta) = entry.metadata() {
+                if meta.is_file() && entry.path().extension().and_then(|e| e.to_str()) == Some("json") {
+                    let filename = entry.file_name().to_string_lossy().to_string();
+                    let value = fs::read_to_string(entry.path()).ok().and_then(|raw| serde_json::from_str::<Value>(&raw).ok()).unwrap_or(Value::Null);
+                    backups.push(serde_json::json!({"kind":"profile","filename":filename,"name":value.pointer("/modpack/name").cloned().unwrap_or(Value::String("Profil serveur".into())),"minecraft":value.pointer("/modpack/minecraft").cloned().unwrap_or(Value::Null),"bytes":meta.len(),"modified":meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)}));
                 }
             }
         }
