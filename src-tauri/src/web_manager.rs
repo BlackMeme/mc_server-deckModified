@@ -57,6 +57,24 @@ fn import_inbox() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("minecraft-server").join("data").join(".modpack-imports")
 }
 
+// Répertoire d'arrivée dédié aux envois HTTP, possédé par l'utilisateur SteamOS.
+fn web_import_inbox(engine: &SharedPodmanEngine) -> Result<PathBuf, String> {
+    let inbox = engine.base_dir.join("web-imports");
+    fs::create_dir_all(&inbox)
+        .map_err(|e| format!("Création du dossier web-imports impossible : {}", e))?;
+    #[cfg(unix)] {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&inbox, fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("Configuration des permissions de web-imports impossible : {}", e))?;
+    }
+    Ok(inbox)
+}
+
+fn find_import_file(engine: &SharedPodmanEngine, name: &str) -> PathBuf {
+    let web_file = engine.base_dir.join("web-imports").join(name);
+    if web_file.is_file() { web_file } else { import_inbox().join(name) }
+}
+
 fn validate_mrpack(path: &std::path::Path, progress_engine: Option<&SharedPodmanEngine>) -> Result<Value, String> {
     let file = fs::File::open(path).map_err(|e| format!("Impossible d'ouvrir le modpack : {}", e))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Archive MRPACK invalide : {}", e))?;
@@ -221,7 +239,7 @@ fn extract_mrpack_overrides(archive_path: &Path, prefix: &str, destination: &Pat
 async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<Value, String> {
     let name = safe_upload_name(filename).filter(|n| n.to_ascii_lowercase().ends_with(".mrpack"))
         .ok_or("Nom de fichier MRPACK invalide")?;
-    let source = import_inbox().join(&name);
+    let source = find_import_file(engine, &name);
     if !source.exists() { return Err("Fichier introuvable dans la boîte d'import. Vérifie que le transfert SFTP est terminé.".into()); }
 
     // Les fichiers déposés par le conteneur SFTP rootless peuvent appartenir à un UID
@@ -433,7 +451,7 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
 fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Value, String> {
     let name = safe_upload_name(filename).filter(|n| n.to_ascii_lowercase().ends_with(".zip"))
         .ok_or("Archive ZIP de serveur invalide")?;
-    let source = import_inbox().join(&name);
+    let source = find_import_file(engine, &name);
     if !source.is_file() { return Err("Archive introuvable dans la boîte d'import".into()); }
 
     let stage_parent = dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("minecraft-server").join("staging");
@@ -753,8 +771,7 @@ async fn install_modrinth_version(engine: &SharedPodmanEngine, version_id: &str)
     if download.content_length().map(|n| n > MAX_UPLOAD_BYTES).unwrap_or(false) {
         return Err("Le modpack dépasse la limite de 8 Gio".into());
     }
-    let inbox = import_inbox();
-    fs::create_dir_all(&inbox).map_err(|e| e.to_string())?;
+    let inbox = web_import_inbox(engine)?;
     let version_number = version.get("version_number").and_then(Value::as_str).unwrap_or("version");
     let clean_version = version_number.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect::<String>();
     let safe_name = format!("modrinth-{}-{}.mrpack", version_id, clean_version);
@@ -791,17 +808,18 @@ async fn install_modrinth_version(engine: &SharedPodmanEngine, version_id: &str)
     install_mrpack(engine, &safe_name).await
 }
 
-fn list_import_files() -> Value {
-    let inbox = import_inbox();
-    let _ = fs::create_dir_all(&inbox);
+fn list_import_files(engine: &SharedPodmanEngine) -> Value {
     let mut files = Vec::new();
-    if let Ok(entries) = fs::read_dir(inbox) {
-        for entry in entries.flatten() {
-            if let Ok(meta) = entry.metadata() {
-                if meta.is_file() {
-                    let name = entry.file_name().to_string_lossy().to_string();
-                    if safe_upload_name(&name).is_some() {
-                        files.push(serde_json::json!({"filename": name, "bytes": meta.len()}));
+    for inbox in [import_inbox(), engine.base_dir.join("web-imports")] {
+        if let Ok(entries) = fs::read_dir(inbox) {
+            for entry in entries.flatten() {
+                if let Ok(meta) = entry.metadata() {
+                    if meta.is_file() {
+                        let name = entry.file_name().to_string_lossy().to_string();
+                        if safe_upload_name(&name).is_some()
+                            && !files.iter().any(|item: &Value| item.get("filename").and_then(Value::as_str) == Some(&name)) {
+                            files.push(serde_json::json!({"filename": name, "bytes": meta.len()}));
+                        }
                     }
                 }
             }
@@ -1078,11 +1096,13 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
             append_upload_log(&engine, &format!("Nom de fichier refusé : {:?}", upload_name));
             drop(reader); response(&mut stream, "400 Bad Request", "application/json", "{\"error\":\"Nom ou extension invalide. Formats acceptés : .mrpack, .zip, .rar\"}"); return;
         };
-        let inbox = import_inbox();
-        if let Err(e) = fs::create_dir_all(&inbox) {
-            append_upload_log(&engine, &format!("Création du dossier du transfert impossible : {}", e));
-            drop(reader); response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible de préparer le dossier d'import : {}",e)}).to_string()); return;
-        }
+        let inbox = match web_import_inbox(&engine) {
+            Ok(path) => path,
+            Err(e) => {
+                append_upload_log(&engine, &format!("Préparation de web-imports impossible : {}", e));
+                drop(reader); response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":e}).to_string()); return;
+            }
+        };
         let destination = inbox.join(&name);
         let temp = inbox.join(format!(".{}.uploading", name));
         if destination.exists() {
@@ -1155,7 +1175,7 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         return;
     }
     if method == "GET" && target == "/api/imports" {
-        response(&mut stream, "200 OK", "application/json", &list_import_files().to_string());
+        response(&mut stream, "200 OK", "application/json", &list_import_files(&engine).to_string());
         return;
     }
     if method == "GET" && target == "/api/backups" {
