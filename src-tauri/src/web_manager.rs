@@ -1022,8 +1022,6 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
     let mut content_length = 0u64;
     let mut auth = String::new();
     let mut upload_name = String::new();
-    let mut upload_offset: u64 = 0;
-    let mut upload_total: u64 = 0;
     let mut header_count = 0usize;
     loop {
         let mut line = String::new();
@@ -1036,8 +1034,6 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
                 "content-length" => content_length = value.trim().parse().unwrap_or(u64::MAX),
                 "authorization" => auth = value.trim().to_string(),
                 "x-upload-filename" => upload_name = value.trim().to_string(),
-                "x-upload-offset" => upload_offset = value.trim().parse().unwrap_or(u64::MAX),
-                "x-upload-total" => upload_total = value.trim().parse().unwrap_or(0),
                 _ => {}
             }
         }
@@ -1063,10 +1059,10 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
     }
 
     if method == "PUT" && target == "/api/upload" {
-        // Sequential 1 MiB HTTP chunks avoid keeping a multi-gigabyte request open
-        // across the entire Wi-Fi transfer. The final file appears only when complete.
-        if content_length == 0 || content_length > 2 * 1024 * 1024 {
-            drop(reader); response(&mut stream, "413 Payload Too Large", "application/json", "{\"error\":\"Bloc vide ou supérieur à 2 Mio\"}"); return;
+        // Stream the whole file directly to disk. This avoids browser/server chunk
+        // handshakes and keeps memory usage bounded even for multi-gigabyte packs.
+        if content_length == 0 || content_length > MAX_UPLOAD_BYTES {
+            drop(reader); response(&mut stream, "413 Payload Too Large", "application/json", "{\"error\":\"Fichier vide ou supérieur à 8 Gio\"}"); return;
         }
         let Some(name) = safe_upload_name(&upload_name) else {
             drop(reader); response(&mut stream, "400 Bad Request", "application/json", "{\"error\":\"Nom ou extension invalide. Formats acceptés : .mrpack, .zip, .rar\"}"); return;
@@ -1077,73 +1073,57 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         }
         let destination = inbox.join(&name);
         let temp = inbox.join(format!(".{}.uploading", name));
-        let offset = upload_offset;
-        let total = upload_total;
-        if total == 0 || total > MAX_UPLOAD_BYTES || offset > total || content_length > total.saturating_sub(offset) {
-            drop(reader); response(&mut stream, "400 Bad Request", "application/json", "{\"error\":\"Métadonnées de transfert invalides\"}"); return;
-        }
         if destination.exists() {
             drop(reader); response(&mut stream, "409 Conflict", "application/json", "{\"error\":\"Un fichier portant ce nom existe déjà dans la boîte d'import\"}"); return;
         }
-        let mut options = fs::OpenOptions::new();
-        options.write(true);
-        if offset == 0 {
-            options.create(true).truncate(true);
-        } else {
-            let current_len = fs::metadata(&temp).map(|m| m.len()).unwrap_or(u64::MAX);
-            if current_len != offset {
-                drop(reader); response(&mut stream, "409 Conflict", "application/json", &serde_json::json!({"error":format!("Décalage incorrect : le serveur possède {} octets, le client en attend {}", current_len, offset)}).to_string()); return;
-            }
-            options.append(true);
-        }
-        let mut output = match options.open(&temp) {
+        let mut output = match fs::OpenOptions::new().write(true).create(true).truncate(true).open(&temp) {
             Ok(f) => f,
-            Err(e) => { drop(reader); response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible d'écrire le bloc temporaire : {}",e)}).to_string()); return; }
+            Err(e) => { drop(reader); response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible de créer le fichier temporaire : {}",e)}).to_string()); return; }
         };
-        let _ = reader.get_ref().set_read_timeout(Some(Duration::from_secs(120)));
+        // Large uploads can take many minutes over Wi-Fi. Timeout is per read,
+        // so a slow but progressing transfer is not cut off by a short deadline.
+        let _ = reader.get_ref().set_read_timeout(Some(Duration::from_secs(600)));
         let mut remaining = content_length;
         let mut received = 0u64;
-        let mut buffer = [0u8; 64 * 1024];
+        let mut buffer = [0u8; 256 * 1024];
         let mut failed = None;
         while remaining > 0 {
             let take = std::cmp::min(remaining, buffer.len() as u64) as usize;
             match reader.read(&mut buffer[..take]) {
-                Ok(0) => { failed = Some("Connexion interrompue avant la fin du bloc".to_string()); break; }
+                Ok(0) => { failed = Some("Connexion interrompue avant la fin du fichier".to_string()); break; }
                 Ok(n) => {
                     if let Err(e) = output.write_all(&buffer[..n]) { failed = Some(format!("Écriture interrompue : {}", e)); break; }
                     remaining -= n as u64;
                     received += n as u64;
                 }
-                Err(e) => { failed = Some(format!("Lecture du bloc impossible : {}", e)); break; }
+                Err(e) => { failed = Some(format!("Lecture du fichier impossible : {}", e)); break; }
             }
         }
         drop(reader);
         if let Some(error) = failed {
             drop(output);
-            response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":format!("Bloc interrompu à l'offset {} : {} octets reçus sur {}. {}", offset, received, content_length, error)}).to_string()); return;
+            let _ = fs::remove_file(&temp);
+            response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":format!("Transfert interrompu : {} octets reçus sur {}. {}", received, content_length, error)}).to_string()); return;
         }
-        if let Err(e) = output.flush() {
-            drop(output); response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Écriture du bloc impossible : {}",e)}).to_string()); return;
+        if let Err(e) = output.flush().and_then(|_| output.sync_all()) {
+            drop(output); let _ = fs::remove_file(&temp);
+            response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Écriture finale impossible : {}",e)}).to_string()); return;
         }
         drop(output);
-        let next_offset = offset + received;
-        if next_offset == total {
-            let actual = fs::metadata(&temp).map(|m|m.len()).unwrap_or(0);
-            if actual != total {
-                response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":format!("Taille finale incorrecte : {} sur {} octets",actual,total)}).to_string()); return;
-            }
-            if let Err(e) = fs::rename(&temp, &destination) {
-                response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible de finaliser le transfert : {}",e)}).to_string()); return;
-            }
-            #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; let _ = fs::set_permissions(&destination, fs::Permissions::from_mode(0o660)); }
-            response(&mut stream, "201 Created", "application/json", &serde_json::json!({"message":"Fichier reçu et vérifié","filename":name,"bytes":total,"path":destination.to_string_lossy()}).to_string());
-        } else {
-            response(&mut stream, "200 OK", "application/json", &serde_json::json!({"message":"Bloc reçu","received":next_offset,"total":total}).to_string());
+        let actual = fs::metadata(&temp).map(|m|m.len()).unwrap_or(0);
+        if actual != content_length {
+            let _ = fs::remove_file(&temp);
+            response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":format!("Taille finale incorrecte : {} sur {} octets",actual,content_length)}).to_string()); return;
         }
+        if let Err(e) = fs::rename(&temp, &destination) {
+            let _ = fs::remove_file(&temp);
+            response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible de finaliser le transfert : {}",e)}).to_string()); return;
+        }
+        #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; let _ = fs::set_permissions(&destination, fs::Permissions::from_mode(0o660)); }
+        response(&mut stream, "201 Created", "application/json", &serde_json::json!({"message":"Fichier reçu et vérifié","filename":name,"bytes":content_length,"path":destination.to_string_lossy()}).to_string());
         return;
     }
 
-    drop(reader);
     if method == "GET" && target == "/api/install-progress" {
         let path = install_progress_path(&engine);
         let body = fs::read_to_string(path).unwrap_or_else(|_| serde_json::json!({"phase":"idle","percent":0,"message":"Aucune installation en cours.","done":true,"error":false}).to_string());
