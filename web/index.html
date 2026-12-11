@@ -133,10 +133,23 @@ if(uploadInput&&uploadButton){
    }
    uploadButton.disabled=!uploadInput.files.length;
   };
-  xhr.onerror=()=>{
-   const message='La connexion au gestionnaire web a été interrompue pendant l’envoi. Vérifie que le gestionnaire est toujours ouvert puis réessaie.';
+  xhr.onerror=async()=>{
+   const sent=(xhr.upload&&Number.isFinite(xhr.upload.loaded))?xhr.upload.loaded:0;
+   let detail='Aucune réponse HTTP reçue (status '+xhr.status+', readyState '+xhr.readyState+').';
+   try{
+    const logResponse=await fetch('/api/upload-log',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+    if(logResponse.ok){const logData=await logResponse.json();const lines=(logData.logs||'').trim().split('\\n');const last=lines[lines.length-1];if(last)detail+=' Diagnostic Steam Deck : '+last;}
+   }catch(_){detail+=' Le journal du serveur web est lui aussi inaccessible.';}
+   const message='La connexion HTTP a été interrompue après '+(sent/1024/1024).toFixed(2)+' Mio envoyés sur '+(file.size/1024/1024).toFixed(2)+' Mio. '+detail+' Vérifie le journal puis réessaie.';
    $('uploadStatus').textContent='Échec du transfert : '+message;
    showErrorAnimation('Échec du transfert du modpack',message);
+   uploadButton.disabled=!uploadInput.files.length;
+  };
+  xhr.onabort=()=>{
+   const sent=(xhr.upload&&Number.isFinite(xhr.upload.loaded))?xhr.upload.loaded:0;
+   const message='Transfert annulé après '+(sent/1024/1024).toFixed(2)+' Mio.';
+   $('uploadStatus').textContent='Échec du transfert : '+message;
+   showErrorAnimation('Transfert annulé',message);
    uploadButton.disabled=!uploadInput.files.length;
   };
   xhr.ontimeout=()=>{
