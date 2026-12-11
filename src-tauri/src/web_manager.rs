@@ -245,6 +245,20 @@ fn write_server_properties(engine: &SharedPodmanEngine, updates: &Value) -> Resu
         if value.contains('\r') || value.contains('\n') || value.len() > 1024 {
             return Err(format!("Valeur invalide pour {}", key));
         }
+        let valid = match key.as_str() {
+            "max-players" => value.parse::<u16>().map(|n| (1..=500).contains(&n)).unwrap_or(false),
+            "view-distance" | "simulation-distance" => value.parse::<u8>().map(|n| (2..=32).contains(&n)).unwrap_or(false),
+            "spawn-protection" => value.parse::<u16>().map(|n| n <= 1000).unwrap_or(false),
+            "difficulty" => ["peaceful", "easy", "normal", "hard"].contains(&value.as_str()),
+            "gamemode" => ["survival", "creative", "adventure", "spectator"].contains(&value.as_str()),
+            "pvp" | "online-mode" | "white-list" | "enable-command-block" | "allow-flight"
+            | "generate-structures" | "allow-nether" | "force-gamemode" | "hardcore"
+            | "spawn-monsters" | "spawn-animals" => ["true", "false"].contains(&value.as_str()),
+            "level-name" => !value.is_empty() && !value.contains('/') && !value.contains('\\\\') && value != "." && value != "..",
+            "motd" => value.chars().count() <= 120,
+            _ => true,
+        };
+        if !valid { return Err(format!("Valeur non valide pour {} : {}", key, value)); }
         let mut found = false;
         for line in &mut lines {
             if line.trim_start().starts_with('#') { continue; }
