@@ -662,7 +662,7 @@ async function loadNetworkInfo() {
     elements.dashboardLocalIp.textContent = networkInfo.local_ip;
     elements.guideLocalIp.textContent = networkInfo.local_ip;
     elements.netLocalIpFull.textContent = `${networkInfo.local_ip}:${networkInfo.mc_java_port}`;
-    elements.sftpLocalUrl.textContent = `sftp://${currentConfig.ssh_user || 'adminmc'}@${networkInfo.local_ip}:${networkInfo.ssh_port}`;
+    elements.sftpLocalUrl.textContent = `sftp://${currentConfig.ssh_user || 'adminmc'}@${networkInfo.local_ip}:${networkInfo.ssh_port}/config/serveur-minecraft`;
     
     // Public IP
     if (networkInfo.public_ip) {
