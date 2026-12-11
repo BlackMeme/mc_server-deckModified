@@ -104,12 +104,14 @@ if(uploadInput&&uploadButton){
   const file=uploadInput.files[0];if(!file)return;
   if(file.size===0||file.size>8*1024*1024*1024){$('uploadStatus').textContent='Fichier vide ou supérieur à 8 Gio.';showErrorAnimation('Fichier non accepté','Le fichier est vide ou dépasse la limite de 8 Gio.');return}
   const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
-  const xhr=new XMLHttpRequest();xhr.open('PUT','/api/upload');xhr.setRequestHeader('Authorization','Bearer '+token);xhr.setRequestHeader('X-Upload-Filename',safeName);xhr.setRequestHeader('Content-Type','application/octet-stream');
-  uploadButton.disabled=true;$('uploadStatus').textContent='Envoi en cours…';
-  xhr.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);$('uploadProgress').style.width=p+'%';$('uploadPercent').textContent=p+' %';$('uploadStatus').textContent=(e.loaded/1024/1024).toFixed(1)+' / '+(e.total/1024/1024).toFixed(1)+' Mio'}};
+  const xhr=new XMLHttpRequest();xhr.open('PUT','/api/upload');xhr.timeout=15*60*1000;xhr.setRequestHeader('Authorization','Bearer '+token);xhr.setRequestHeader('X-Upload-Filename',safeName);xhr.setRequestHeader('Content-Type','application/octet-stream');
+  let lastUploaded=0;
+  uploadButton.disabled=true;$('uploadStatus').textContent='Envoi en cours… connexion maintenue jusqu’à 15 minutes sans activité.';
+  xhr.upload.onprogress=e=>{if(e.lengthComputable){lastUploaded=e.loaded;const p=Math.round(e.loaded/e.total*100);$('uploadProgress').style.width=p+'%';$('uploadPercent').textContent=p+' %';$('uploadStatus').textContent=(e.loaded/1024/1024).toFixed(1)+' / '+(e.total/1024/1024).toFixed(1)+' Mio · '+p+' %'}};
   xhr.onload=()=>{try{const data=JSON.parse(xhr.responseText);if(xhr.status===201){$('uploadStatus').textContent='Fichier reçu : '+data.filename+' · '+(data.bytes/1024/1024).toFixed(1)+' Mio';$('uploadProgress').style.width='100%';$('uploadPercent').textContent='100 %';uploadInput.value='';refreshImports()}else{$('uploadStatus').textContent=data.error||'Échec de l’envoi (HTTP '+xhr.status+')';showErrorAnimation('Échec du transfert du modpack',data.error||'HTTP '+xhr.status)}}catch(e){$('uploadStatus').textContent='Réponse invalide du serveur (HTTP '+xhr.status+')';showErrorAnimation('Réponse invalide pendant le transfert',e.message)}uploadButton.disabled=!uploadInput.files.length};
-  xhr.onerror=()=>{$('uploadStatus').textContent='Erreur réseau pendant le transfert.';showErrorAnimation('Échec du transfert du modpack','La connexion au gestionnaire web a été interrompue.');uploadButton.disabled=false};
-  xhr.onabort=()=>{$('uploadStatus').textContent='Transfert annulé.';uploadButton.disabled=false};
+  xhr.onerror=()=>{const sent=(lastUploaded/1024/1024).toFixed(1);const detail='Connexion interrompue après '+sent+' Mio envoyés. Vérifie le Wi-Fi et que le gestionnaire web reste ouvert, puis réessaie.';$('uploadStatus').textContent='Erreur réseau · '+detail;showErrorAnimation('Échec du transfert du modpack',detail);uploadButton.disabled=false};
+  xhr.ontimeout=()=>{$('uploadStatus').textContent='Délai dépassé après '+(lastUploaded/1024/1024).toFixed(1)+' Mio.';showErrorAnimation('Délai de transfert dépassé','Le transfert a dépassé 15 minutes sans réponse. Réessaie avec une connexion réseau stable.');uploadButton.disabled=false};
+  xhr.onabort=()=>{$('uploadStatus').textContent='Transfert annulé après '+(lastUploaded/1024/1024).toFixed(1)+' Mio.';uploadButton.disabled=false};
   xhr.send(file);
  });
 }
