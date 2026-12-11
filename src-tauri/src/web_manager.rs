@@ -1079,9 +1079,10 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
             Err(e) => { drop(reader); response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":format!("Impossible de créer le fichier temporaire : {}",e)}).to_string()); return; }
         };
         // Les gros Server Packs peuvent prendre plusieurs minutes sur un réseau Wi-Fi.
-        // Le timeout court utilisé pour les requêtes API ne doit pas interrompre un upload.
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(15 * 60)));
-        let _ = stream.set_write_timeout(Some(Duration::from_secs(120)));
+        // Le BufReader emprunte déjà le TcpStream : régler les timeouts via sa référence
+        // évite un second emprunt de stream qui provoquerait E0502.
+        let _ = reader.get_ref().set_read_timeout(Some(Duration::from_secs(15 * 60)));
+        let _ = reader.get_ref().set_write_timeout(Some(Duration::from_secs(120)));
         let mut remaining = content_length;
         let mut received = 0u64;
         let mut buffer = [0u8; 256 * 1024];
