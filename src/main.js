@@ -960,6 +960,20 @@ async function loadWebManagerInfo() {
 // INITIALIZATION
 // ==========================================
 async function init() {
+  // Le thème est mémorisé localement et reste léger : aucun effet animé permanent.
+  const themeSelect = document.getElementById("theme-select");
+  const applyTheme = (requested) => {
+    const allowed = ["nozomi", "liquid-dark", "liquid-light", "frosted"];
+    const theme = allowed.includes(requested) ? requested : "nozomi";
+    document.documentElement.dataset.theme = theme;
+    if (themeSelect) themeSelect.value = theme;
+    try { localStorage.setItem("mc-server-deck-theme", theme); } catch (_) {}
+  };
+  let savedTheme = "nozomi";
+  try { savedTheme = localStorage.getItem("mc-server-deck-theme") || "nozomi"; } catch (_) {}
+  applyTheme(savedTheme);
+  if (themeSelect) themeSelect.addEventListener("change", () => applyTheme(themeSelect.value));
+
   // Initialize internationalization (defaults to English 'en')
   const activeLang = initLanguage();
   if (elements.langSelect) {
