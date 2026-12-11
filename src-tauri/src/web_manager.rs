@@ -759,7 +759,7 @@ async fn player_status(engine: &SharedPodmanEngine) -> Value {
 
     let (ok, output) = engine.run_podman(&["exec", "mc-server", "rcon-cli", "list"]).await;
     let result = if ok {
-        let clean = output.replace("\\u{1b}[0m", "");
+        let clean = output.replace("\u{1b}[0m", "");
         if let Some(rest) = clean.split("There are ").nth(1) {
             let count = rest.split_whitespace().next()
                 .and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
