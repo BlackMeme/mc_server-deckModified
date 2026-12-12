@@ -7,7 +7,7 @@ use sha2::{Digest, Sha512};
 use std::{fs, io::{BufRead, BufReader, Read, Write}, net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream}, path::{Path, PathBuf, Component}, sync::{Mutex, OnceLock}, thread, time::{Duration, Instant}};
 
 const WEB_PORT: u16 = 8787;
-const MAX_UPLOAD_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+const MAX_UPLOAD_BYTES: u64 = 12 * 1024 * 1024 * 1024;
 static WEB_INFO: OnceLock<WebManagerInfo> = OnceLock::new();
 const PAGE: &str = include_str!("../../web/index.html");
 
@@ -923,12 +923,12 @@ async fn install_modrinth_version(engine: &SharedPodmanEngine, version_id: &str)
         return Err("Hôte de téléchargement Modrinth non autorisé".into());
     }
     if file.get("size").and_then(Value::as_u64).unwrap_or(0) > MAX_UPLOAD_BYTES {
-        return Err("Le modpack dépasse la limite de 8 Gio".into());
+        return Err("Le modpack dépasse la limite de 12 Gio".into());
     }
     let mut download = client.get(download_url).send().await.map_err(|e| format!("Téléchargement impossible : {}", e))?;
     if !download.status().is_success() { return Err(format!("Échec du téléchargement HTTP {}", download.status())); }
     if download.content_length().map(|n| n > MAX_UPLOAD_BYTES).unwrap_or(false) {
-        return Err("Le modpack dépasse la limite de 8 Gio".into());
+        return Err("Le modpack dépasse la limite de 12 Gio".into());
     }
     let inbox = web_import_inbox(engine)?;
     let version_number = version.get("version_number").and_then(Value::as_str).unwrap_or("version");
@@ -947,7 +947,7 @@ async fn install_modrinth_version(engine: &SharedPodmanEngine, version_id: &str)
         total = total.saturating_add(chunk.len() as u64);
         if total > MAX_UPLOAD_BYTES {
             drop(output); let _ = fs::remove_file(&temporary);
-            return Err("Le modpack dépasse la limite de 8 Gio".into());
+            return Err("Le modpack dépasse la limite de 12 Gio".into());
         }
         if let Err(error) = output.write_all(&chunk) {
             drop(output); let _ = fs::remove_file(&temporary);
@@ -1312,7 +1312,7 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         // handshakes and keeps memory usage bounded even for multi-gigabyte packs.
         if content_length == 0 || content_length > MAX_UPLOAD_BYTES {
             append_upload_log(&engine, &format!("Taille refusée : {} octets", content_length));
-            drop(reader); response(&mut stream, "413 Payload Too Large", "application/json", "{\"error\":\"Fichier vide ou supérieur à 8 Gio\"}"); return;
+            drop(reader); response(&mut stream, "413 Payload Too Large", "application/json", "{\"error\":\"Fichier vide ou supérieur à 12 Gio\"}"); return;
         }
         let Some(name) = safe_upload_name(&upload_name) else {
             append_upload_log(&engine, &format!("Nom de fichier refusé : {:?}", upload_name));
