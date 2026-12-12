@@ -45,6 +45,12 @@ pub async fn repair_pod(state: State<'_, SharedPodmanEngine>) -> Result<String, 
 }
 
 #[tauri::command]
+pub async fn reset_modpack_environment(state: State<'_, SharedPodmanEngine>) -> Result<String, String> {
+    let result = crate::web_manager::reset_modpack_environment(state.inner()).await?;
+    Ok(result.get("message").and_then(Value::as_str).unwrap_or("Environnement réinitialisé.").to_string())
+}
+
+#[tauri::command]
 pub async fn send_rcon(
     command: String,
     state: State<'_, SharedPodmanEngine>,
