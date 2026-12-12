@@ -1462,6 +1462,12 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         response_bytes(&mut stream, "200 OK", "image/webp", NOZOMI_PORTRAIT);
         return;
     }
+    if method == "GET" && target == "/assets/nozomi-railway.svg" {
+        const NOZOMI_RAILWAY: &[u8] = include_bytes!("../../assets/nozomi-railway.svg");
+        drop(reader);
+        response_bytes(&mut stream, "200 OK", "image/svg+xml; charset=utf-8", NOZOMI_RAILWAY);
+        return;
+    }
 
     if method == "PUT" && target == "/api/upload" {
         append_upload_log(&engine, &format!("Requête reçue depuis {} : fichier={}, Content-Length={} octets", peer, upload_name, content_length));
