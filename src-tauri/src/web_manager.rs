@@ -386,7 +386,6 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
     let name = safe_upload_name(filename).filter(|n| n.to_ascii_lowercase().ends_with(".mrpack"))
         .ok_or("Nom de fichier MRPACK invalide")?;
     let source = find_import_file(engine, &name);
-    if !source.exists() { return Err("Fichier introuvable dans la boîte d'import. Vérifie que le transfert SFTP est terminé.".into()); }
 
     // Les fichiers déposés par le conteneur SFTP rootless peuvent appartenir à un UID
     // mappé et être illisibles depuis le processus Flatpak. podman unshare les copie
@@ -619,7 +618,6 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
     let name = safe_upload_name(filename).filter(|n| n.to_ascii_lowercase().ends_with(".zip"))
         .ok_or("Archive ZIP de serveur invalide")?;
     let source = find_import_file(engine, &name);
-    if !source.is_file() { return Err("Archive introuvable dans la boîte d'import".into()); }
 
     let stage_parent = dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("minecraft-server").join("staging");
     fs::create_dir_all(&stage_parent).map_err(|e| format!("Préparation du dossier temporaire impossible : {}", e))?;
@@ -1041,7 +1039,6 @@ async fn import_world_from_inbox(engine: &SharedPodmanEngine, filename: &str, wo
         .ok_or("Sélectionne un fichier ZIP contenant un monde Minecraft.")?;
     crate::worlds::validate_world_name(world_name)?;
     let source = find_import_file(engine, &name);
-    if !source.is_file() { return Err("Archive introuvable. Envoie d'abord le ZIP dans l'onglet Mondes.".into()); }
 
     let status = engine.get_pod_status_detailed().await;
     if status.containers.get("mc-server").map(|c| c.status.eq_ignore_ascii_case("running")).unwrap_or(false) {
@@ -1057,7 +1054,14 @@ async fn import_world_from_inbox(engine: &SharedPodmanEngine, filename: &str, wo
     let stamp = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
     let staging = engine.base_dir.join("staging").join(format!("world-import-{}-{}", std::process::id(), stamp));
     fs::create_dir_all(&staging).map_err(|e| format!("Création du dossier temporaire impossible : {}", e))?;
-    let extracted = match crate::worlds::extract_world_zip_to(&source, &staging) {
+    let source_copy = staging.join("world-source.zip");
+    let source_raw = source.to_string_lossy().to_string();
+    let source_copy_raw = source_copy.to_string_lossy().to_string();
+    let (copied_source, copy_detail) = engine.run_podman(&["unshare", "cp", "--", &source_raw, &source_copy_raw]).await;
+    if !copied_source { let _ = fs::remove_dir_all(&staging); return Err(format!("Impossible de lire l'archive SFTP via Podman : {}", copy_detail)); }
+    let (readable, chmod_detail) = engine.run_podman(&["unshare", "chmod", "0644", "--", &source_copy_raw]).await;
+    if !readable { let _ = fs::remove_dir_all(&staging); return Err(format!("Copie ZIP créée mais lecture impossible : {}", chmod_detail)); }
+    let extracted = match crate::worlds::extract_world_zip_to(&source_copy, &staging) {
         Ok(path) => path,
         Err(error) => { let _ = fs::remove_dir_all(&staging); return Err(error); }
     };
@@ -1151,31 +1155,45 @@ pub async fn reset_modpack_environment(engine: &SharedPodmanEngine) -> Result<Va
     }))
 }
 
-fn delete_import_file(engine: &SharedPodmanEngine, filename: &str) -> Result<(), String> {
+async fn delete_import_file(engine: &SharedPodmanEngine, filename: &str) -> Result<(), String> {
     let name = safe_upload_name(filename).ok_or("Nom de fichier invalide.")?;
     let path = find_import_file(engine, &name);
-    if !path.is_file() {
-        return Err("Fichier reçu introuvable.".into());
+    if path.starts_with(engine.base_dir.join("web-imports")) {
+        if !path.is_file() { return Err("Fichier reçu introuvable.".into()); }
+        fs::remove_file(&path).map_err(|e| format!("Suppression du fichier impossible : {}", e))?;
+    } else {
+        let raw = path.to_string_lossy().to_string();
+        let (removed, detail) = engine.run_podman(&["unshare", "rm", "-f", "--", &raw]).await;
+        if !removed { return Err(format!("Suppression du fichier SFTP impossible via Podman : {}", detail)); }
     }
-    fs::remove_file(&path).map_err(|e| format!("Suppression du fichier impossible : {}", e))?;
     append_upload_log(engine, &format!("Fichier supprimé de la boîte d'import : {}", name));
     Ok(())
 }
 
-fn list_import_files(engine: &SharedPodmanEngine) -> Value {
+async fn list_import_files(engine: &SharedPodmanEngine) -> Value {
     let mut files = Vec::new();
-    for inbox in [import_inbox(), engine.base_dir.join("web-imports")] {
-        if let Ok(entries) = fs::read_dir(inbox) {
-            for entry in entries.flatten() {
-                if let Ok(meta) = entry.metadata() {
-                    if meta.is_file() {
-                        let name = entry.file_name().to_string_lossy().to_string();
-                        if safe_upload_name(&name).is_some()
-                            && !files.iter().any(|item: &Value| item.get("filename").and_then(Value::as_str) == Some(&name)) {
-                            files.push(serde_json::json!({"filename": name, "bytes": meta.len()}));
-                        }
+    let web_inbox = engine.base_dir.join("web-imports");
+    if let Ok(entries) = fs::read_dir(&web_inbox) {
+        for entry in entries.flatten() {
+            if let Ok(meta) = entry.metadata() {
+                if meta.is_file() {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if safe_upload_name(&name).is_some() {
+                        files.push(serde_json::json!({"filename":name,"bytes":meta.len()}));
                     }
                 }
+            }
+        }
+    }
+    let sftp_inbox = import_inbox().to_string_lossy().to_string();
+    let (listed, output) = engine.run_podman(&["unshare","find",&sftp_inbox,"-mindepth","1","-maxdepth","1","-type","f","-printf","%f\\t%s\\n"]).await;
+    if listed {
+        for line in output.lines() {
+            let mut fields = line.splitn(2, '\\t');
+            let name = fields.next().unwrap_or("");
+            let bytes = fields.next().unwrap_or("0").parse::<u64>().unwrap_or(0);
+            if safe_upload_name(name).is_some() && !files.iter().any(|item: &Value| item.get("filename").and_then(Value::as_str)==Some(name)) {
+                files.push(serde_json::json!({"filename":name,"bytes":bytes}));
             }
         }
     }
@@ -1594,28 +1612,21 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
     }
     if method == "DELETE" && target.starts_with("/api/imports?filename=") {
         let filename = query_value(target, "filename");
-        match delete_import_file(&engine, &filename) {
-            Ok(()) => response(&mut stream, "200 OK", "application/json", &serde_json::json!({"message":"Fichier supprimé de la boîte d'import.","filename":filename}).to_string()),
-            Err(error) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()),
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime {
+            Ok(rt) => match rt.block_on(delete_import_file(&engine, &filename)) {
+                Ok(()) => response(&mut stream, "200 OK", "application/json", &serde_json::json!({"message":"Fichier supprimé de la boîte d'import.","filename":filename}).to_string()),
+                Err(error) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string())
+            },
+            Err(error) => response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error.to_string()}).to_string())
         }
         return;
     }
     if method == "GET" && target == "/api/imports" {
-        response(&mut stream, "200 OK", "application/json", &list_import_files(&engine).to_string());
-        return;
-    }
-    if method == "DELETE" && target.starts_with("/api/imports?filename=") {
-        let filename = query_value(target, "filename");
-        let result = safe_upload_name(&filename)
-            .ok_or_else(|| "Nom de fichier invalide.".to_string())
-            .and_then(|name| {
-                let path = find_import_file(&engine, &name);
-                if !path.is_file() { return Err("Fichier reçu introuvable.".into()); }
-                fs::remove_file(&path).map_err(|e| format!("Suppression impossible : {}", e))
-            });
-        match result {
-            Ok(()) => response(&mut stream, "200 OK", "application/json", &serde_json::json!({"message":"Fichier supprimé"}).to_string()),
-            Err(error) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()),
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime {
+            Ok(rt) => response(&mut stream, "200 OK", "application/json", &rt.block_on(list_import_files(&engine)).to_string()),
+            Err(error) => response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error.to_string()}).to_string())
         }
         return;
     }
