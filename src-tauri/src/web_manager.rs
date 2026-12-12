@@ -1254,8 +1254,8 @@ fn append_upload_log(engine: &SharedPodmanEngine, message: &str) {
     }
 }
 fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEngine, secret: &str) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(600)));
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(90)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(1800)));
     let mut reader = BufReader::with_capacity(16 * 1024, &mut stream);
     let mut request_line = String::new();
     if reader.read_line(&mut request_line).is_err() || request_line.is_empty() { return; }
@@ -1337,7 +1337,7 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         };
         // Large uploads can take many minutes over Wi-Fi. Timeout is per read,
         // so a slow but progressing transfer is not cut off by a short deadline.
-        let _ = reader.get_ref().set_read_timeout(Some(Duration::from_secs(600)));
+        let _ = reader.get_ref().set_read_timeout(Some(Duration::from_secs(1800)));
         let mut remaining = content_length;
         let mut received = 0u64;
         let mut buffer = [0u8; 256 * 1024];
