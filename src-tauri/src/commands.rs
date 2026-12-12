@@ -17,6 +17,11 @@ pub async fn get_status(state: State<'_, SharedPodmanEngine>) -> Result<PodStatu
 }
 
 #[tauri::command]
+pub async fn get_system_metrics(state: State<'_, SharedPodmanEngine>) -> Result<Value, String> {
+    Ok(crate::web_manager::system_metrics(state.inner()).await)
+}
+
+#[tauri::command]
 pub async fn deploy_server(
     config: ServerConfig,
     state: State<'_, SharedPodmanEngine>,
