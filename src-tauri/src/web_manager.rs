@@ -1025,6 +1025,17 @@ async fn import_world_from_inbox(engine: &SharedPodmanEngine, filename: &str, wo
     }))
 }
 
+fn delete_import_file(engine: &SharedPodmanEngine, filename: &str) -> Result<(), String> {
+    let name = safe_upload_name(filename).ok_or("Nom de fichier invalide.")?;
+    let path = find_import_file(engine, &name);
+    if !path.is_file() {
+        return Err("Fichier reçu introuvable.".into());
+    }
+    fs::remove_file(&path).map_err(|e| format!("Suppression du fichier impossible : {}", e))?;
+    append_upload_log(engine, &format!("Fichier supprimé de la boîte d'import : {}", name));
+    Ok(())
+}
+
 fn list_import_files(engine: &SharedPodmanEngine) -> Value {
     let mut files = Vec::new();
     for inbox in [import_inbox(), engine.base_dir.join("web-imports")] {
@@ -1435,6 +1446,14 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
                 Err(error) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()),
             },
             Err(error) => response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error.to_string()}).to_string()),
+        }
+        return;
+    }
+    if method == "DELETE" && target.starts_with("/api/imports?filename=") {
+        let filename = query_value(target, "filename");
+        match delete_import_file(&engine, &filename) {
+            Ok(()) => response(&mut stream, "200 OK", "application/json", &serde_json::json!({"message":"Fichier supprimé de la boîte d'import.","filename":filename}).to_string()),
+            Err(error) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()),
         }
         return;
     }
