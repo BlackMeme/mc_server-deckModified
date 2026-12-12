@@ -44,6 +44,12 @@ fn response(stream: &mut TcpStream, status: &str, content_type: &str, body: &str
     let _ = stream.write_all(body.as_bytes());
 }
 
+fn response_bytes(stream: &mut TcpStream, status: &str, content_type: &str, body: &[u8]) {
+    let header = format!("HTTP/1.1 {}\\r\\nContent-Type: {}\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\nX-Content-Type-Options: nosniff\\r\\nCache-Control: public, max-age=86400\\r\\n\\r\\n", status, content_type, body.len());
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(body);
+}
+
 fn safe_upload_name(raw: &str) -> Option<String> {
     let name = raw.trim();
     if name.is_empty() || name.len() > 180 || name == "." || name == ".." { return None; }
@@ -1362,6 +1368,12 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
     if !local_peer { drop(reader); response(&mut stream, "403 Forbidden", "text/plain", "LAN only"); return; }
     if target.starts_with("/api/") && auth != format!("Bearer {}", secret) {
         drop(reader); response(&mut stream, "401 Unauthorized", "application/json", "{\"error\":\"Unauthorized\"}"); return;
+    }
+    if method == "GET" && target == "/assets/nozomi-portrait.webp" {
+        const NOZOMI_PORTRAIT: &[u8] = include_bytes!("../../assets/nozomi-portrait.webp");
+        drop(reader);
+        response_bytes(&mut stream, "200 OK", "image/webp", NOZOMI_PORTRAIT);
+        return;
     }
 
     if method == "PUT" && target == "/api/upload" {
