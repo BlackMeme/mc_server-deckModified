@@ -320,6 +320,28 @@ async fn save_server_icon(engine: &SharedPodmanEngine, bytes: &[u8]) -> Result<V
     Ok(serde_json::json!({"message":"Icône installée. L'image a été convertie en 64 × 64 pixels et les permissions du volume ont été prises en compte. Redémarre Minecraft pour voir le changement.","filename":"server-icon.png","bytes":bytes.len(),"width":64,"height":64,"previous_icon_backed_up":backed_up}))
 }
 
+fn available_disk_bytes(path: &Path) -> Option<u64> {
+    let output = std::process::Command::new("df")
+        .args(["-B1", "--output=avail"])
+        .arg(path)
+        .output().ok()?;
+    if !output.status.success() { return None; }
+    String::from_utf8_lossy(&output.stdout).lines().nth(1)?.trim().parse().ok()
+}
+
+fn ensure_disk_space(path: &Path, required: u64, description: &str) -> Result<(), String> {
+    let Some(available) = available_disk_bytes(path) else {
+        return Err("Impossible de vérifier l'espace disque disponible. Installation annulée par sécurité.".into());
+    };
+    if available < required {
+        return Err(format!(
+            "Espace disque insuffisant pour {} : environ {:.1} Gio nécessaires (marge de sécurité incluse), {:.1} Gio disponibles. Libère de l'espace puis réessaie.",
+            description, required as f64 / 1_073_741_824.0, available as f64 / 1_073_741_824.0
+        ));
+    }
+    Ok(())
+}
+
 fn safe_archive_relative(raw: &str) -> Result<PathBuf, String> {
     let path = Path::new(raw);
     if raw.is_empty() || raw.starts_with('/') || raw.contains('\\')
@@ -419,6 +441,10 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
         if expected_total > 20 * 1024 * 1024 * 1024 {
             return Err("Les fichiers serveur du modpack dépassent la limite totale de 20 Gio.".into());
         }
+        // Les téléchargements, overrides et sauvegardes temporaires coexistent pendant l'installation.
+        // Prévoir 25 % de marge et 1 Gio pour éviter un échec après plusieurs minutes de transfert.
+        let required_space = expected_total.saturating_add(expected_total / 4).saturating_add(1024 * 1024 * 1024);
+        ensure_disk_space(&engine.data_dir, required_space, "le modpack")?;
         let client = reqwest::Client::builder().user_agent("MCServerDeck/1.0 (Modrinth server installer)")
             .build().map_err(|e| e.to_string())?;
         let mut downloaded_total = 0u64;
