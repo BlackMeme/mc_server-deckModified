@@ -447,6 +447,45 @@ elements.btnRestartServer.addEventListener("click", async () => {
   }
 });
 
+const resetModpackButton = document.getElementById("btn-reset-modpack");
+if (resetModpackButton) resetModpackButton.addEventListener("click", async () => {
+  const confirmed = window.confirm("Réinitialiser l'environnement du modpack ? Le serveur sera arrêté, une sauvegarde complète sera créée, puis les fichiers du modpack seront supprimés. Le monde et les paramètres du serveur seront conservés. Cette opération peut prendre plusieurs minutes.");
+  if (!confirmed) return;
+  resetModpackButton.disabled = true;
+  showToast("Sauvegarde puis réinitialisation de l'environnement…", "info");
+  try {
+    const result = await invoke("reset_modpack_environment");
+    showToast(result, "success");
+    await refreshStatus();
+    await refreshActiveModpackInfo();
+  } catch (err) {
+    showToast("Réinitialisation impossible : " + String(err), "error");
+  } finally {
+    resetModpackButton.disabled = false;
+  }
+});
+
+async function refreshNativeMetrics() {
+  try {
+    const m = await invoke("get_system_metrics");
+    const updateGauge = (name, value, label) => {
+      const dial = document.getElementById("native-" + name + "-gauge");
+      const text = document.getElementById("native-" + name + "-value");
+      if (dial) dial.style.setProperty("--gauge-value", Math.max(0, Math.min(100, value)) + "%");
+      if (text) text.textContent = label;
+    };
+    updateGauge("cpu", m.cpu_percent || 0, (m.cpu_percent || 0).toFixed(0) + "%");
+    updateGauge("ram", m.ram_percent || 0, (m.ram_percent || 0).toFixed(0) + "%");
+    updateGauge("disk", m.disk_percent || 0, (m.disk_percent || 0).toFixed(0) + "%");
+    const ramFoot = document.getElementById("native-ram-foot");
+    const diskFoot = document.getElementById("native-disk-foot");
+    if (ramFoot) ramFoot.textContent = Math.round(m.ram_used_mb) + " / " + Math.round(m.ram_total_mb) + " Mo";
+    if (diskFoot) diskFoot.textContent = m.disk_used_gb.toFixed(1) + " / " + m.disk_total_gb.toFixed(1) + " Gio";
+  } catch (error) {
+    console.warn("Métriques système indisponibles :", error);
+  }
+}
+
 // Anti-Desync Repair Routine
 async function triggerRepair() {
   showToast(t("toast.repairing"), "info");
@@ -1006,6 +1045,8 @@ async function init() {
   await loadMinecraftVersions();
   await loadNetworkInfo();
   await refreshStatus();
+  refreshNativeMetrics();
+  setInterval(refreshNativeMetrics, 5000);
   await refreshLogs();
   
   // Interval loops for real-time monitoring
