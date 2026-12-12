@@ -894,7 +894,7 @@ async fn resolve_container_data_path(engine: &SharedPodmanEngine, relative: &str
 async fn list_data_files(engine: &SharedPodmanEngine, relative: &str) -> Result<Value, String> {
     let dir = resolve_container_data_path(engine, relative).await?;
     let dir_raw = dir.to_string_lossy().to_string();
-    let format = "%f\t%y\t%s\\n";
+    let format = "%f\t%y\t%s\n";
     let (ok, output) = engine.run_podman(&["unshare", "find", &dir_raw, "-mindepth", "1", "-maxdepth", "1", "-printf", format]).await;
     if !ok { return Err(format!("Lecture du dossier impossible via Podman : {}", output)); }
     let mut entries = Vec::new();
