@@ -989,6 +989,7 @@ async function init() {
     elements.langSelect.addEventListener("change", (e) => {
       const newLang = e.target.value;
       setLanguage(newLang);
+      syncNozomiVoiceToggle();
       if (lastStatus) updateStatusUI(lastStatus);
       if (networkInfo) loadNetworkInfo();
     });
