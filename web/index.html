@@ -119,6 +119,40 @@ body{position:relative;isolation:isolate;background:radial-gradient(ellipse at 1
 
 .web-nozomi-portrait{display:block;width:94px;height:94px;object-fit:cover;object-position:center 22%;border-radius:22px;margin:12px auto 2px;box-shadow:0 0 24px rgba(104,232,187,.24);border:1px solid rgba(202,225,230,.28)}
 @media(max-width:900px){.web-nozomi-portrait{width:72px;height:72px;border-radius:18px}}
+
+/* Nozomi Highlander Express art direction: portrait-led hero, rail ticket, analogue telemetry. */
+html[data-theme="nozomi"]{--bg:#07162d;--side:rgba(8,27,52,.96);--panel:rgba(16,45,75,.9);--line:rgba(126,199,225,.25);--text:#f2f7ff;--muted:#a9c2d7;--blue:#3389ce;--green:#73d9c8;--amber:#e8c27d}
+html[data-theme="nozomi"] body{background:radial-gradient(ellipse at 82% 7%,rgba(55,158,195,.24),transparent 36%),radial-gradient(ellipse at 12% 88%,rgba(90,190,170,.13),transparent 34%),linear-gradient(145deg,#061126,#0b2040 60%,#07142a)}
+html[data-theme="nozomi"] .side{background:linear-gradient(180deg,rgba(5,18,39,.98),rgba(14,47,75,.96));border-color:rgba(222,188,121,.32);box-shadow:12px 0 42px rgba(0,0,0,.2)}
+html[data-theme="nozomi"] .nav{border:1px solid transparent;border-radius:12px;transition:background .2s,border-color .2s}
+html[data-theme="nozomi"] .nav.active,html[data-theme="nozomi"] .nav:hover{background:linear-gradient(100deg,rgba(42,112,171,.72),rgba(31,130,157,.46));border-color:rgba(133,215,228,.32);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 6px 18px rgba(0,0,0,.15)}
+html[data-theme="nozomi"] .top{background:rgba(7,22,44,.84);border-color:rgba(221,190,131,.28)}
+.web-nozomi-banner{position:relative;display:flex;align-items:center;min-height:220px;overflow:hidden;isolation:isolate;padding:28px 260px 26px 34px;border:1px solid rgba(226,194,132,.48);border-radius:24px;background:linear-gradient(110deg,rgba(5,23,48,.98),rgba(17,57,89,.94) 62%,rgba(14,75,92,.88));box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 24px 54px rgba(0,0,0,.28),0 0 38px rgba(70,180,205,.1);margin-bottom:22px}
+.web-nozomi-banner:before{content:"";position:absolute;inset:10px;border:1px dashed rgba(228,196,135,.38);border-radius:16px;z-index:-1}
+.web-nozomi-banner:after{content:"";position:absolute;right:5%;bottom:-110px;width:470px;height:220px;border-top:2px solid rgba(116,213,224,.35);border-radius:50%;transform:rotate(-12deg);box-shadow:0 -16px 0 -14px rgba(116,213,224,.5),0 -32px 0 -30px rgba(225,194,133,.48);z-index:-1}
+.web-ticket-copy{display:flex;flex-direction:column;align-items:flex-start;gap:7px;position:relative;z-index:2}
+.web-ticket-copy small{color:#8ed8e8;font-size:10px;letter-spacing:.2em;font-weight:850}
+.web-ticket-copy strong{font-size:clamp(28px,4vw,46px);letter-spacing:.12em;color:#f4dfb2;text-shadow:0 3px 22px rgba(85,183,208,.3)}
+.web-ticket-copy em{font-size:10px;letter-spacing:.16em;color:#c0d9e8;font-style:normal}
+.web-ticket-copy .web-ticket-icon{color:#f3d48f;font-size:26px}
+.web-route{font:9px ui-monospace,monospace;letter-spacing:.18em;color:#82cbd9;margin-top:8px}
+.web-route i{font-style:normal;color:#e8c27d;margin:0 8px}
+.web-hero-nozomi{position:absolute;right:58px;bottom:-24px;width:240px;height:240px;object-fit:contain;filter:drop-shadow(0 16px 20px rgba(0,0,0,.42)) drop-shadow(0 0 22px rgba(122,225,218,.22));z-index:1}
+.web-ticket-stamp{position:absolute;right:17px;top:17px;border:1px solid rgba(231,198,130,.7);border-radius:8px;padding:8px 10px;color:#f4d99e;font:11px Georgia,serif;line-height:1.35;text-align:center;background:rgba(6,21,42,.58)}
+.web-nozomi-portrait{width:118px;height:118px;object-fit:contain;border-radius:24px;margin:16px auto 4px;padding:5px;background:linear-gradient(145deg,rgba(116,207,222,.14),rgba(255,255,255,.04));border:1px solid rgba(220,194,139,.35);box-shadow:0 0 26px rgba(104,232,187,.16)}
+html[data-theme="nozomi"] .card,html[data-theme="nozomi"] .pack-zone,html[data-theme="nozomi"] .received-zone,html[data-theme="nozomi"] .metric{background:linear-gradient(145deg,rgba(22,55,88,.92),rgba(10,31,57,.94));border-color:rgba(119,194,221,.25);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 15px 32px rgba(0,0,0,.18)}
+html[data-theme^="liquid"] .card,html[data-theme^="liquid"] .pack-zone,html[data-theme^="liquid"] .received-zone,html[data-theme^="liquid"] .metric{backdrop-filter:blur(30px) saturate(175%);-webkit-backdrop-filter:blur(30px) saturate(175%);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 18px 42px rgba(0,0,0,.17)}
+.rail-dials{display:flex;gap:24px;align-items:center;justify-content:flex-start;flex-wrap:wrap;padding:20px 24px;margin:18px 0 16px;border:1px solid rgba(130,203,222,.25);border-radius:18px;background:linear-gradient(115deg,rgba(8,30,55,.84),rgba(17,63,82,.6));box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 12px 28px rgba(0,0,0,.15)}
+.rail-dial-card{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:112px}
+.rail-dial-card strong{font-size:10px;letter-spacing:.16em;color:#e9d29d}
+.rail-dial-card small{font-size:10px;color:var(--muted);text-align:center;max-width:170px}
+.rail-dial{--gauge-value:0%;width:100px;height:100px;border-radius:50%;display:grid;place-items:center;position:relative;background:conic-gradient(from 220deg,#7ce2d2 0 var(--gauge-value),rgba(115,165,190,.18) var(--gauge-value) 78%,transparent 78% 100%);box-shadow:0 0 24px rgba(68,177,200,.14)}
+.rail-dial:before{content:"";position:absolute;inset:7px;border-radius:50%;background:radial-gradient(circle at 35% 25%,#254f6c,#081b35 74%);border:1px solid rgba(164,219,232,.4);box-shadow:inset 0 2px 8px rgba(0,0,0,.5)}
+.rail-dial:after{content:"";position:absolute;inset:15px;border:1px dashed rgba(231,207,155,.25);border-radius:50%}
+.rail-dial span{position:relative;z-index:1;font:800 21px ui-monospace,monospace;color:#effaff;text-shadow:0 0 14px rgba(103,218,221,.4)}
+#resetModpackWeb{background:linear-gradient(135deg,#a0465b,#6f2948);border:1px solid rgba(255,181,190,.4);box-shadow:0 5px 16px rgba(100,25,48,.25)}
+@media(max-width:900px){.web-nozomi-banner{min-height:185px;padding-right:180px}.web-hero-nozomi{right:25px;width:185px;height:185px}.rail-dials{gap:16px}}
+@media(max-width:650px){.web-nozomi-banner{min-height:160px;padding:20px 118px 18px 18px}.web-ticket-copy strong{font-size:22px}.web-ticket-copy small{font-size:8px}.web-ticket-copy em{font-size:8px}.web-hero-nozomi{right:8px;width:132px;height:132px}.web-ticket-stamp{right:8px;top:8px;padding:4px 6px;font-size:9px}.rail-dials{justify-content:center;padding:16px 8px;gap:12px}.rail-dial{width:82px;height:82px}.rail-dial span{font-size:17px}.rail-dial-card{min-width:90px}}
 </style></head><body>
 <div id="login" class="card login"><h1>MC Server Deck</h1><p class="sub">Connexion au gestionnaire local</p><label class="label" for="token">Jeton d'accès</label><input id="token" class="input" type="password" placeholder="Colle le jeton fourni par l'application"><button id="connect" class="btn primary">Se connecter</button><p id="loginError" class="notice"></p></div>
 <div id="app" class="layout hidden"><aside class="side"><div class="brand">MC <span>SERVER DECK</span><div class="web-nozomi-mark">✦ HIGHLANDER EXPRESS · NOZOMI</div><img class="web-nozomi-portrait" src="/assets/nozomi-portrait.webp" alt="Nozomi" loading="lazy"></div><div class="group">GESTION DU SERVEUR</div><a class="nav active" href="#overview">▦ &nbsp; Vue d'ensemble</a><a class="nav" href="#performance">▥ &nbsp; Performances</a><a class="nav" href="#console">▤ &nbsp; Console</a><a class="nav" href="#files">▣ &nbsp; Fichiers</a><div class="group">MINECRAFT</div><a class="nav" href="#worlds">◈ &nbsp; Mondes</a><a class="nav" href="#modpacks">▦ &nbsp; Modpacks</a><a class="nav" href="#upload">⇧ &nbsp; Importation</a><div class="group">PARAMÈTRES</div><a class="nav" href="#network">◎ &nbsp; Réseau</a><a class="nav" href="#server-settings">⚙ &nbsp; Paramètres serveur</a></aside>
