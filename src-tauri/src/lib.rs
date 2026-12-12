@@ -32,6 +32,7 @@ pub fn run() {
             commands::stop_server,
             commands::restart_server,
             commands::repair_pod,
+            commands::reset_modpack_environment,
             commands::send_rcon,
             commands::get_logs,
             commands::get_minecraft_versions,
