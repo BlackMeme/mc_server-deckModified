@@ -1341,9 +1341,9 @@ fn sftp_diagnostic(engine: &SharedPodmanEngine) -> Value {
         Ok(rt) => rt,
         Err(error) => return serde_json::json!({"available":false,"error":error.to_string()}),
     };
-    // Le bouton « Tester SFTP » répare aussi les anciens conteneurs créés avec
-    // keep-id : LinuxServer doit démarrer en root dans son espace de noms pour créer USER_NAME.
-    let repair_message = runtime.block_on(engine.ensure_sftp_running()).unwrap_or_else(|e| format!("Réparation SFTP : {}", e));
+    // Le diagnostic automatique doit rester strictement en lecture seule :
+    // ne jamais recréer/redémarrer le conteneur pendant un simple rafraîchissement.
+    let repair_message = "Diagnostic en lecture seule. Utilise « Réparer SFTP » uniquement si nécessaire.".to_string();
     let (inspect_ok, inspect) = runtime.block_on(engine.run_podman(&["inspect", "mc-ssh", "--format", "json"]));
     let item = if inspect_ok {
         serde_json::from_str::<Value>(&inspect).ok().and_then(|v| v.as_array().and_then(|a| a.first().cloned()).or(Some(v)))
@@ -1753,6 +1753,15 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         match runtime { Ok(rt) => { let s = rt.block_on(engine.get_pod_status_detailed()); ("200 OK", "application/json", serde_json::to_string(&s).unwrap_or_else(|_| "{}".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
     } else if method == "GET" && target == "/api/diagnostic" {
         ("200 OK", "application/json", connection_diagnostic(&engine).to_string())
+    } else if method == "POST" && target == "/api/sftp/repair" {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime {
+            Ok(rt) => match rt.block_on(engine.ensure_sftp_running()) {
+                Ok(message) => ("200 OK", "application/json", serde_json::json!({"ok":true,"message":message}).to_string()),
+                Err(error) => ("503 Service Unavailable", "application/json", serde_json::json!({"ok":false,"error":error}).to_string())
+            },
+            Err(error) => ("500 Internal Server Error", "application/json", serde_json::json!({"error":error.to_string()}).to_string())
+        }
     } else if method == "GET" && target == "/api/sftp" {
         ( "200 OK", "application/json", sftp_diagnostic(&engine).to_string() )
     } else if method == "GET" && target == "/api/players" {
