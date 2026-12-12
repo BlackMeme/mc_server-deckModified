@@ -1459,3 +1459,71 @@ html[data-theme="frosted"] body{background-image:radial-gradient(ellipse at 18% 
 html[data-theme="frosted"] .card-header{border-bottom:1px solid rgba(255,255,255,.1)}
 html[data-theme="liquid-dark"] .nav-tabs,html[data-theme="frosted"] .nav-tabs{background:rgba(20,22,38,.56);backdrop-filter:blur(28px) saturate(170%)}
 html[data-theme="liquid-light"] .nav-tabs{background:rgba(246,248,255,.62);backdrop-filter:blur(28px) saturate(170%)}
+
+
+/* ===== MCSD visual system v2: real left rail + dashboard-first layout ===== */
+:root{--accent-blue:#2679d8;--accent-cyan:#63d9d0}
+.deck-layout{position:relative;display:flex;flex-direction:column;min-width:0;width:100%;height:100dvh;overflow:hidden}
+.app-header{height:68px;min-height:68px;width:100%;padding:0 18px;gap:14px;justify-content:space-between}
+.app-header .nav-tabs{position:fixed;z-index:20;left:0;top:68px;bottom:0;width:214px;height:auto;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:7px;padding:18px 12px;border:0;border-right:1px solid var(--border-color);border-radius:0;background:var(--bg-surface);overflow-y:auto;overflow-x:hidden}
+.app-header .nav-tab{width:100%;min-height:48px;justify-content:flex-start;padding:12px 14px;white-space:normal;text-align:left;border-radius:10px;font-size:.88rem}
+.app-header .nav-tab span{display:inline}
+.app-header .header-right{margin-left:auto;gap:10px;flex-shrink:0}
+.main-body{margin-left:214px;width:calc(100% - 214px);height:calc(100dvh - 68px);min-width:0;padding:20px 24px 36px;overflow-x:hidden;overflow-y:auto}
+.tab-content{width:100%;max-width:1500px;margin:0 auto}
+.cards-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.card,.form-card,.controls-bar,.terminal-container{min-width:0}
+.info-row{gap:10px;flex-wrap:wrap}
+.info-row .label{min-width:110px;flex:1 1 42%}
+.info-row .val{min-width:0;max-width:100%;overflow-wrap:anywhere;text-align:right}
+.controls-bar{align-items:stretch;flex-direction:column}
+.actions-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.actions-group .btn{min-width:0;white-space:normal}
+.quick-macros{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.quick-macros .macros-label{grid-column:1/-1}
+.terminal-container{height:min(48vh,520px);min-height:280px}
+.config-form-grid,.network-cards-layout{grid-template-columns:minmax(0,1fr)}
+/* Nozomi / Highlander: midnight railway blue, bright signal cyan, mint and brass. */
+html[data-theme="nozomi"]{
+ --bg-main:#08152c;--bg-surface:#10264a;--bg-card:rgba(17,43,78,.94);--bg-card-hover:rgba(25,60,101,.98);
+ --border-color:rgba(110,190,224,.24);--border-hover:rgba(111,224,220,.72);
+ --accent-blue:#287bd4;--accent-cyan:#75d8d0;--accent-glow:rgba(78,180,224,.28);
+ --text-main:#f2f5ff;--text-muted:#a8bfd8;--text-dim:#7994b4
+}
+html[data-theme="nozomi"] body{background:radial-gradient(ellipse at 82% 4%,rgba(35,119,190,.3),transparent 38%),linear-gradient(145deg,#071329,#0c2040 58%,#07142a)}
+html[data-theme="nozomi"] .app-header{background:linear-gradient(100deg,#07142b,#122b50 65%,#0a1a34);border-bottom:1px solid rgba(220,184,105,.42)}
+html[data-theme="nozomi"] .app-header .nav-tabs{background:linear-gradient(180deg,#0d2345,#08182f);border-right:1px solid rgba(220,184,105,.3)}
+html[data-theme="nozomi"] .nav-tab.active{background:linear-gradient(105deg,#174d85,#287bd4 65%,#1d5e9d);border:1px solid rgba(231,197,116,.55);box-shadow:inset 0 1px 0 #ffffff35,0 5px 16px #020a1e80}
+html[data-theme="nozomi"] .card,html[data-theme="nozomi"] .form-card,html[data-theme="nozomi"] .controls-bar,html[data-theme="nozomi"] .terminal-container{background:linear-gradient(145deg,rgba(24,58,98,.97),rgba(9,29,57,.98));border:1px solid rgba(104,184,220,.28);box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 12px 30px rgba(0,5,20,.32)}
+html[data-theme="nozomi"] .card-title,html[data-theme="nozomi"] .form-section-title{color:#d8eaff}
+html[data-theme="nozomi"] .badge,html[data-theme="nozomi"] .status-pill{border-color:rgba(226,190,112,.45)}
+html[data-theme="nozomi"] .btn-primary,html[data-theme="nozomi"] .nav-tab.active{background-image:linear-gradient(110deg,#1e65b1,#2b8be0)}
+html[data-theme="nozomi"] .btn:not(.btn-primary):not(.btn-danger):not(.btn-chip){border-color:rgba(218,184,112,.34)}
+html[data-theme="nozomi"] .btn-chip{background:linear-gradient(135deg,rgba(29,78,123,.88),rgba(12,40,75,.95));border:1px solid rgba(220,184,105,.35);color:#e7f2ff;min-height:38px}
+html[data-theme="nozomi"] .btn-chip:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#e5c16e;box-shadow:0 0 8px #e5c16e;margin-right:3px}
+html[data-theme="nozomi"] .metric-num,html[data-theme="nozomi"] .value{color:#f4d58c;text-shadow:0 0 14px rgba(224,182,91,.18)}
+html[data-theme="nozomi"] .bar,html[data-theme="nozomi"] .custom-range{accent-color:#e4bd70}
+html[data-theme="nozomi"] .bar i{background:linear-gradient(90deg,#287bd4,#74ddd0,#e6c477)}
+/* Liquid Glass: layered transparent acrylic with bright edge reflections. */
+html[data-theme^="liquid"] body{background-color:#0c1020;background-image:radial-gradient(ellipse at 18% 0%,rgba(107,83,255,.34),transparent 42%),radial-gradient(ellipse at 85% 85%,rgba(40,195,255,.22),transparent 38%)}
+html[data-theme^="liquid"] .app-header,html[data-theme^="liquid"] .app-header .nav-tabs{background:rgba(20,24,44,.52);backdrop-filter:blur(34px) saturate(190%);-webkit-backdrop-filter:blur(34px) saturate(190%)}
+html[data-theme^="liquid"] .card,html[data-theme^="liquid"] .form-card,html[data-theme^="liquid"] .controls-bar,html[data-theme^="liquid"] .terminal-container{background:linear-gradient(135deg,rgba(255,255,255,.19),rgba(255,255,255,.055) 42%,rgba(123,105,255,.13));border:1px solid rgba(255,255,255,.3);backdrop-filter:blur(32px) saturate(185%);-webkit-backdrop-filter:blur(32px) saturate(185%);box-shadow:inset 0 1px 0 rgba(255,255,255,.42),inset 0 -1px 0 rgba(255,255,255,.09),0 18px 46px rgba(0,0,0,.24)}
+html[data-theme^="liquid"] .card-header{border-bottom:1px solid rgba(255,255,255,.14)}
+html[data-theme="liquid-light"] body{background-image:radial-gradient(ellipse at 18% 0%,rgba(142,131,255,.3),transparent 42%),radial-gradient(ellipse at 85% 85%,rgba(82,195,235,.2),transparent 38%)}
+html[data-theme="liquid-light"] .card,html[data-theme="liquid-light"] .form-card,html[data-theme="liquid-light"] .controls-bar,html[data-theme="liquid-light"] .terminal-container{background:linear-gradient(135deg,rgba(255,255,255,.8),rgba(255,255,255,.42));border-color:rgba(255,255,255,.9);box-shadow:inset 0 1px 0 #fff,0 18px 42px rgba(53,62,120,.16)}
+/* Frosted morphism: dark atmospheric backdrop + heavy, soft diffused panes. */
+html[data-theme="frosted"] body{background:#090b15;background-image:radial-gradient(ellipse 42% 55% at 15% 18%,rgba(100,77,214,.55),transparent 72%),radial-gradient(ellipse 45% 50% at 82% 78%,rgba(22,147,180,.32),transparent 72%),radial-gradient(ellipse 35% 42% at 75% 8%,rgba(183,91,173,.22),transparent 70%),linear-gradient(135deg,#070911,#17192a 52%,#090b14)}
+html[data-theme="frosted"] .app-header,html[data-theme="frosted"] .app-header .nav-tabs{background:rgba(16,18,31,.46);backdrop-filter:blur(32px) saturate(130%);-webkit-backdrop-filter:blur(32px) saturate(130%)}
+html[data-theme="frosted"] .card,html[data-theme="frosted"] .form-card,html[data-theme="frosted"] .controls-bar,html[data-theme="frosted"] .terminal-container{background:linear-gradient(145deg,rgba(255,255,255,.15),rgba(255,255,255,.045));border:1px solid rgba(255,255,255,.23);backdrop-filter:blur(38px) saturate(125%);-webkit-backdrop-filter:blur(38px) saturate(125%);box-shadow:inset 0 1px 0 rgba(255,255,255,.23),0 22px 50px rgba(0,0,0,.3)}
+html[data-theme="frosted"] .card:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(120deg,rgba(255,255,255,.07),transparent 40%,rgba(160,143,255,.05))}
+@media(max-width:900px){.app-header .nav-tabs{width:188px}.main-body{margin-left:188px;width:calc(100% - 188px);padding:16px}.cards-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:680px){
+ .app-header{height:auto;min-height:68px;flex-wrap:wrap;padding:9px 12px}
+ .app-header .header-right{gap:6px;flex-wrap:wrap}
+ .app-header .nav-tabs{position:fixed;top:auto;bottom:0;left:0;right:0;width:100%;height:64px;flex-direction:row;align-items:center;overflow-x:auto;overflow-y:hidden;padding:7px;background:var(--bg-surface);border-top:1px solid var(--border-color);border-right:0}
+ .app-header .nav-tab{flex:0 0 auto;width:auto;min-height:46px;padding:8px 11px;font-size:.72rem}
+ .main-body{margin:0 0 64px;width:100%;height:calc(100dvh - 68px);padding:12px}
+ .actions-group,.quick-macros{grid-template-columns:minmax(0,1fr)}
+ .info-row .label,.info-row .val{flex-basis:100%;text-align:left}
+}
+@media(max-height:650px) and (min-width:681px){.app-header{height:58px;min-height:58px}.app-header .nav-tabs{top:58px}.main-body{height:calc(100dvh - 58px)}}
