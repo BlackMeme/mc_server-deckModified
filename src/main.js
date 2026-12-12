@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { initLanguage, setLanguage, getLanguage, t, applyTranslations } from "./i18n.js";
+import { initLanguage, setLanguage, getLanguage, t, applyTranslations, getNozomiVoice, setNozomiVoice } from "./i18n.js";
 
 // State Management
 let currentConfig = {
@@ -976,6 +976,14 @@ async function init() {
 
   // Initialize internationalization (defaults to English 'en')
   const activeLang = initLanguage();
+  const nozomiVoiceToggle = document.getElementById("nozomi-voice-toggle");
+  const syncNozomiVoiceToggle = () => {
+    if (!nozomiVoiceToggle) return;
+    nozomiVoiceToggle.checked = getNozomiVoice();
+    nozomiVoiceToggle.closest(".nozomi-voice-option")?.classList.toggle("hidden", getLanguage() !== "en");
+  };
+  syncNozomiVoiceToggle();
+  if (nozomiVoiceToggle) nozomiVoiceToggle.addEventListener("change", () => { setNozomiVoice(nozomiVoiceToggle.checked); syncNozomiVoiceToggle(); });
   if (elements.langSelect) {
     elements.langSelect.value = activeLang;
     elements.langSelect.addEventListener("change", (e) => {
