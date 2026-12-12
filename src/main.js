@@ -159,6 +159,8 @@ elements.navTabs.forEach(tab => {
     tab.classList.add("active");
     const activeSection = document.getElementById(`tab-${target}`);
     if (activeSection) activeSection.classList.add("active");
+    const scrollTarget = tab.dataset.scrollTarget;
+    if (scrollTarget) requestAnimationFrame(() => document.getElementById(scrollTarget)?.scrollIntoView({ behavior: "smooth", block: "start" }));
   });
 });
 
@@ -1024,6 +1026,7 @@ async function init() {
   const syncNozomiVoiceToggle = () => {
     if (!nozomiVoiceToggle) return;
     nozomiVoiceToggle.checked = getNozomiVoice();
+    document.documentElement.dataset.nozomiMode = String(getNozomiVoice());
     nozomiVoiceToggle.closest(".nozomi-voice-option")?.classList.toggle("hidden", getLanguage() !== "en");
   };
   syncNozomiVoiceToggle();
