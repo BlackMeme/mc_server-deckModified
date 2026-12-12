@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import nozomiPortrait from "../assets/nozomi-portrait.webp";
+import nozomiPortrait from "../assets/nozomi-character.webp";
 import { initLanguage, setLanguage, getLanguage, t, applyTranslations, getNozomiVoice, setNozomiVoice } from "./i18n.js";
 
 // State Management
@@ -32,6 +32,7 @@ const IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 min idle timer for OLED
 // DOM Elements
 const localNozomiPortrait = document.querySelector(".nozomi-ticket-portrait");
 if (localNozomiPortrait) localNozomiPortrait.src = nozomiPortrait;
+document.querySelectorAll(".locomotive-nozomi").forEach((image) => { image.src = nozomiPortrait; });
 
 const elements = {
   // Language Selector
