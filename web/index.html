@@ -13,6 +13,43 @@ html[data-theme="liquid-light"] .input{background:#fff;color:#1d2740}
 .card,.metric,.pack-bubble{backdrop-filter:blur(12px)}
 #themeSelect{color:var(--text);background:var(--panel);border:1px solid var(--line)}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* Vertical, touch-friendly web dashboard with a persistent section index. */
+html,body{min-width:0;overflow-x:hidden}
+.layout{min-height:100vh;align-items:stretch}
+.side{position:sticky;top:0;height:100vh;width:238px;flex:0 0 238px;overflow-y:auto;padding:24px 14px;backdrop-filter:blur(22px) saturate(150%)}
+.main{min-width:0;flex:1}
+.top{position:sticky;top:0;z-index:10;min-height:64px;height:auto;gap:12px;flex-wrap:wrap;padding:12px 22px;backdrop-filter:blur(22px)}
+.content{max-width:980px;padding:24px 26px 56px;margin:0 auto}
+.content>.grid{display:flex;flex-direction:column;gap:16px}
+.content>.grid>.card{width:100%;min-width:0}
+.card{border-radius:18px;min-width:0;overflow:hidden}
+.wide{grid-column:auto}
+.metric-grid,.subgrid{grid-template-columns:minmax(0,1fr)}
+.metric{min-width:0}
+.nav{min-height:42px;display:flex;align-items:center;border-radius:11px;padding:11px 13px}
+.group{margin-top:22px}
+@media(max-width:900px){.side{width:190px;flex-basis:190px}.content{padding:18px}}
+@media(max-width:680px){
+ .layout{display:block}
+ .side{position:relative;width:100%;height:auto;max-height:none;display:flex;flex-direction:row;align-items:center;gap:6px;overflow-x:auto;overflow-y:hidden;padding:8px;border-right:0;border-bottom:1px solid var(--line)}
+ .brand,.group{display:none}
+ .nav{flex:0 0 auto;white-space:nowrap;margin:0;padding:10px 12px;font-size:12px}
+ .top{padding:10px 12px}
+ .top-actions{flex-wrap:wrap}
+ .content{padding:14px 12px 42px}
+ .grid,.metric-grid,.subgrid{grid-template-columns:minmax(0,1fr)}
+ .decor{width:88px;opacity:.72}
+}
+/* Nozomi = solid premium panels; Liquid = glossy translucent glass; Frosted = matte diffused glass. */
+html[data-theme="nozomi"] .card,html[data-theme="nozomi"] .metric,html[data-theme="nozomi"] .pack-zone,html[data-theme="nozomi"] .received-zone{background:linear-gradient(145deg,rgba(27,56,86,.98),rgba(15,34,57,.98));border:1px solid rgba(119,190,219,.24);box-shadow:0 12px 28px rgba(2,10,24,.2)}
+html[data-theme^="liquid"] body{background-image:radial-gradient(ellipse at 10% 5%,rgba(132,117,255,.2),transparent 38%),radial-gradient(ellipse at 90% 90%,rgba(83,198,255,.15),transparent 34%)}
+html[data-theme^="liquid"] .card,html[data-theme^="liquid"] .metric,html[data-theme^="liquid"] .pack-zone,html[data-theme^="liquid"] .received-zone,html[data-theme^="liquid"] .pack-bubble{position:relative;background:linear-gradient(135deg,rgba(255,255,255,.2),rgba(255,255,255,.045) 48%,rgba(136,128,255,.1));border:1px solid rgba(255,255,255,.28);backdrop-filter:blur(30px) saturate(180%);-webkit-backdrop-filter:blur(30px) saturate(180%);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 18px 40px rgba(0,0,0,.18)}
+html[data-theme="liquid-light"] .card,html[data-theme="liquid-light"] .metric,html[data-theme="liquid-light"] .pack-zone,html[data-theme="liquid-light"] .received-zone{background:linear-gradient(135deg,rgba(255,255,255,.82),rgba(255,255,255,.4));border-color:rgba(255,255,255,.85);box-shadow:inset 0 1px 0 #fff,0 16px 36px rgba(63,77,130,.12)}
+html[data-theme="frosted"] body{background-image:radial-gradient(ellipse at 15% 0%,rgba(117,134,178,.22),transparent 42%),linear-gradient(135deg,#090d18,#171b2b 55%,#090d18)}
+html[data-theme="frosted"] .card,html[data-theme="frosted"] .metric,html[data-theme="frosted"] .pack-zone,html[data-theme="frosted"] .received-zone,html[data-theme="frosted"] .pack-bubble{background:rgba(33,37,55,.38);border:1px solid rgba(238,240,255,.27);backdrop-filter:blur(25px) saturate(125%);-webkit-backdrop-filter:blur(25px) saturate(125%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.035),0 18px 42px rgba(0,0,0,.25)}
+html[data-theme="liquid-dark"] .side,html[data-theme="frosted"] .side{background:rgba(24,27,43,.56);backdrop-filter:blur(28px) saturate(170%)}
+html[data-theme="liquid-light"] .side{background:rgba(246,248,255,.62);backdrop-filter:blur(28px) saturate(170%)}
 </style></head><body>
 <div id="login" class="card login"><h1>MC Server Deck</h1><p class="sub">Connexion au gestionnaire local</p><label class="label" for="token">Jeton d'accès</label><input id="token" class="input" type="password" placeholder="Colle le jeton fourni par l'application"><button id="connect" class="btn primary">Se connecter</button><p id="loginError" class="notice"></p></div>
 <div id="app" class="layout hidden"><aside class="side"><div class="brand">MC <span>SERVER DECK</span></div><div class="group">GESTION DU SERVEUR</div><a class="nav active" href="#overview">▦ &nbsp; Vue d'ensemble</a><a class="nav" href="#performance">▥ &nbsp; Performances</a><a class="nav" href="#console">▤ &nbsp; Console</a><a class="nav" href="#files">▣ &nbsp; Fichiers</a><div class="group">MINECRAFT</div><a class="nav" href="#worlds">◈ &nbsp; Mondes</a><a class="nav" href="#modpacks">▦ &nbsp; Modpacks</a><a class="nav" href="#upload">⇧ &nbsp; Importation</a><div class="group">PARAMÈTRES</div><a class="nav" href="#network">◎ &nbsp; Réseau</a><a class="nav" href="#server-settings">⚙ &nbsp; Paramètres serveur</a></aside>
