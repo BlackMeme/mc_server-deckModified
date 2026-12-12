@@ -1117,7 +1117,7 @@ pub async fn reset_modpack_environment(engine: &SharedPodmanEngine) -> Result<Va
     let (saved, detail) = engine.run_podman(&["unshare", "tar", "-C", &data_path, "-cpf", &backup_raw, "."]).await;
     if !saved { let _ = fs::remove_file(&backup); return Err(format!("Sauvegarde de sécurité impossible ; aucune donnée n'a été effacée : {}", detail)); }
 
-    let pack_dirs = ["mods","config","defaultconfigs","kubejs","scripts","resourcepacks","shaderpacks","libraries","versions","crash-reports"];
+    let pack_dirs = ["mods","plugins","config","defaultconfigs","kubejs","scripts","resourcepacks","shaderpacks","libraries","versions","crash-reports"];
     let paths = pack_dirs.iter().map(|name| engine.data_dir.join(name).to_string_lossy().to_string()).collect::<Vec<_>>();
     let mut remove_args: Vec<&str> = vec!["unshare","rm","-rf","--"];
     remove_args.extend(paths.iter().map(|p| p.as_str()));
@@ -1135,13 +1135,7 @@ pub async fn reset_modpack_environment(engine: &SharedPodmanEngine) -> Result<Va
     let mut config = engine.load_config();
     config.server_type = "PAPER".into();
     config.motd = "Nozomi Express | Serveur Minecraft".into();
-    config.custom_env.retain(|key, _| {
-        let key = key.to_ascii_uppercase();
-        !key.starts_with("MODRINTH_") && !key.starts_with("NEOFORGE_")
-            && !key.starts_with("FORGE_") && !key.starts_with("FABRIC_")
-            && !key.starts_with("QUILT_") && !key.starts_with("SERVER_PACK_")
-            && key != "JAVA_IMAGE_TAG" && key != "MODS" && key != "PLUGINS"
-    });
+    config.custom_env.clear();
     engine.save_config(&config);
     let metadata = engine.base_dir.join("active_modpack.json");
     let _ = fs::remove_file(metadata);
