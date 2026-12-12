@@ -44,7 +44,7 @@ fn default_ssh_user() -> String { "adminmc".to_string() }
 fn default_ssh_pass() -> String { "deckcraft123".to_string() }
 fn default_motd() -> String { "Servidor Minecraft en Steam Deck".to_string() }
 fn default_difficulty() -> String { "normal".to_string() }
-fn default_max_players() -> u32 { 10 }
+fn default_max_players() -> u32 { 5 }
 
 impl Default for ServerConfig {
     fn default() -> Self {
