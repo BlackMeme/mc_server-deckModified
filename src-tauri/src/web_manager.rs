@@ -1844,6 +1844,10 @@ fn memory_snapshot() -> Option<(u64,u64)> {
 fn parse_percent(v: &Value) -> Option<f64> {
     v.as_str()?.trim().trim_end_matches('%').parse().ok()
 }
+pub async fn system_metrics(engine: &SharedPodmanEngine) -> Value {
+    serde_json::to_value(collect_metrics(engine).await).unwrap_or_else(|_| serde_json::json!({}))
+}
+
 async fn collect_metrics(engine: &SharedPodmanEngine) -> Metrics {
     let before=cpu_snapshot();
     tokio::time::sleep(Duration::from_millis(180)).await;
