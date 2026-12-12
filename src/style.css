@@ -1527,3 +1527,9 @@ html[data-theme="frosted"] .card:after{content:"";position:absolute;inset:0;bord
  .info-row .label,.info-row .val{flex-basis:100%;text-align:left}
 }
 @media(max-height:650px) and (min-width:681px){.app-header{height:58px;min-height:58px}.app-header .nav-tabs{top:58px}.main-body{height:calc(100dvh - 58px)}}
+
+/* Nozomi voice option: opt-in, English-only, unobtrusive. */
+.nozomi-voice-option{display:inline-flex;align-items:center;gap:7px;padding:8px 11px;border:1px solid rgba(115,213,181,.38);border-radius:11px;background:linear-gradient(135deg,rgba(13,57,65,.82),rgba(22,42,67,.9));color:#a7f2d4;font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer}
+.nozomi-voice-option input{accent-color:#6fe0b5;width:15px;height:15px}
+.nozomi-voice-option.hidden{display:none!important}
+html[data-theme="nozomi"] .nozomi-voice-option{border-color:rgba(222,190,118,.5);background:linear-gradient(130deg,#10375c,#176e83);color:#e5d19b;box-shadow:inset 0 1px 0 #ffffff28,0 4px 14px #020b1c55}
