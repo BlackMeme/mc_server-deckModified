@@ -1390,3 +1390,72 @@ html[data-theme="liquid-light"] .form-input,html[data-theme="liquid-light"] .for
 @media(max-width:620px){.app-header{padding:0 10px}.title-group .subtitle{display:none}.header-right{gap:6px}.lang-select-wrapper{padding:0 5px}.cards-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 @media(max-width:900px){.nav-tab[data-tab="worlds"] span:first-child,.nav-tab[data-tab="modpacks"] span:first-child{display:inline;font-size:20px}}
+
+
+/* === Responsive redesign: Steam Deck + desktop === */
+html,body,#app{min-width:0;width:100%;max-width:100%;overflow-x:hidden}
+.app-header{height:auto;min-height:76px;padding:12px 18px;gap:12px;flex-wrap:wrap}
+.nav-tabs{top:76px;width:196px;padding:18px 12px;gap:8px;background:var(--bg-surface);backdrop-filter:blur(24px) saturate(145%)}
+.nav-tab{min-height:46px;padding:11px 13px;border-radius:12px;white-space:normal;line-height:1.25}
+.main-body{margin-left:196px;width:calc(100% - 196px);height:calc(100dvh - 76px);padding:20px 22px 34px;overflow-x:hidden;overflow-y:auto}
+.tab-content{width:100%;max-width:1040px;margin:0 auto}
+.cards-grid{grid-template-columns:minmax(0,1fr);gap:14px}
+.status-card{min-height:0}
+.card{min-width:0;overflow:hidden}
+.info-row{gap:12px;flex-wrap:wrap}
+.info-row .label{flex:1 1 44%;min-width:120px}
+.info-row .val{flex:1 1 44%;min-width:0;text-align:right;overflow-wrap:anywhere}
+.controls-bar{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+.actions-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.actions-group .btn{min-width:0;min-height:52px;white-space:normal}
+.quick-macros{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.quick-macros .macros-label{grid-column:1/-1}
+.btn-chip{min-width:0;white-space:normal}
+.config-form-grid{grid-template-columns:minmax(0,1fr)}
+.form-card{min-width:0}
+.terminal-container{min-width:0}
+.terminal-body{max-height:42vh;overflow:auto}
+@media(max-width:1050px){
+ .app-header{padding:10px 12px}
+ .header-right{width:100%;justify-content:flex-start;flex-wrap:wrap}
+ .nav-tabs{width:170px}
+ .main-body{margin-left:170px;width:calc(100% - 170px);padding:16px}
+}
+@media(max-width:720px){
+ .app-header{position:relative;min-height:0}
+ .logo-box{gap:9px}
+ .title-group h1{font-size:1rem}
+ .nav-tabs{position:sticky;top:0;left:auto;bottom:auto;width:100%;height:auto;flex-direction:row;overflow-x:auto;overflow-y:hidden;padding:8px;gap:7px;border-right:0;border-bottom:1px solid var(--border-color);scrollbar-width:thin}
+ .nav-tab{flex:0 0 auto;width:auto;min-height:42px;padding:9px 12px;font-size:.78rem}
+ .nav-tab span{display:inline}
+ .main-body{margin:0;width:100%;height:auto;min-height:0;padding:12px}
+ .tab-content{max-width:none}
+ .actions-group,.quick-macros{grid-template-columns:minmax(0,1fr)}
+ .cards-grid{grid-template-columns:minmax(0,1fr)}
+ .info-row .label,.info-row .val{flex-basis:100%;text-align:left}
+ .config-form-grid,.server-types-grid{grid-template-columns:minmax(0,1fr)}
+}
+
+/* Themes change material, lighting and depth—not only the palette. */
+html[data-theme="nozomi"] .card,html[data-theme="nozomi"] .form-card,html[data-theme="nozomi"] .controls-bar,html[data-theme="nozomi"] .terminal-container{
+ background:linear-gradient(145deg,rgba(28,57,88,.98),rgba(15,35,59,.98));
+ border:1px solid rgba(111,194,220,.24);box-shadow:0 10px 28px rgba(2,10,24,.24)
+}
+html[data-theme^="liquid"] .card,html[data-theme^="liquid"] .form-card,html[data-theme^="liquid"] .controls-bar,html[data-theme^="liquid"] .terminal-container{
+ position:relative;background:linear-gradient(135deg,rgba(255,255,255,.19),rgba(255,255,255,.045) 42%,rgba(130,150,255,.09));
+ border:1px solid rgba(255,255,255,.27);backdrop-filter:blur(30px) saturate(175%);-webkit-backdrop-filter:blur(30px) saturate(175%);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -1px 0 rgba(255,255,255,.06),0 18px 42px rgba(4,8,24,.2)
+}
+html[data-theme^="liquid"] .card:before,html[data-theme^="liquid"] .form-card:before,html[data-theme^="liquid"] .controls-bar:before{
+ content:"";position:absolute;inset:0 0 auto;height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.7),transparent);pointer-events:none
+}
+html[data-theme="liquid-dark"] body,html[data-theme="liquid-light"] body{background-image:radial-gradient(ellipse at 12% 8%,rgba(127,115,255,.2),transparent 38%),radial-gradient(ellipse at 90% 85%,rgba(93,202,255,.13),transparent 34%)}
+html[data-theme="liquid-light"] .card,html[data-theme="liquid-light"] .form-card,html[data-theme="liquid-light"] .controls-bar,html[data-theme="liquid-light"] .terminal-container{background:linear-gradient(135deg,rgba(255,255,255,.78),rgba(255,255,255,.38));border-color:rgba(255,255,255,.82);box-shadow:inset 0 1px 0 #fff,0 16px 38px rgba(63,77,130,.13)}
+html[data-theme="frosted"] .card,html[data-theme="frosted"] .form-card,html[data-theme="frosted"] .controls-bar,html[data-theme="frosted"] .terminal-container{
+ background:rgba(28,32,49,.38);border:1px solid rgba(238,240,255,.28);backdrop-filter:blur(24px) saturate(125%);-webkit-backdrop-filter:blur(24px) saturate(125%);
+ box-shadow:inset 0 0 0 1px rgba(255,255,255,.035),0 18px 45px rgba(0,0,0,.24)
+}
+html[data-theme="frosted"] body{background-image:radial-gradient(ellipse at 18% 0%,rgba(117,134,178,.2),transparent 42%),linear-gradient(135deg,#090d18,#171b2b 55%,#090d18)}
+html[data-theme="frosted"] .card-header{border-bottom:1px solid rgba(255,255,255,.1)}
+html[data-theme="liquid-dark"] .nav-tabs,html[data-theme="frosted"] .nav-tabs{background:rgba(20,22,38,.56);backdrop-filter:blur(28px) saturate(170%)}
+html[data-theme="liquid-light"] .nav-tabs{background:rgba(246,248,255,.62);backdrop-filter:blur(28px) saturate(170%)}
