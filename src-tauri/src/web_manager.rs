@@ -45,7 +45,7 @@ fn response(stream: &mut TcpStream, status: &str, content_type: &str, body: &str
 }
 
 fn response_bytes(stream: &mut TcpStream, status: &str, content_type: &str, body: &[u8]) {
-    let header = format!("HTTP/1.1 {}\\r\\nContent-Type: {}\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\nX-Content-Type-Options: nosniff\\r\\nCache-Control: public, max-age=86400\\r\\n\\r\\n", status, content_type, body.len());
+    let header = format!("HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nCache-Control: public, max-age=86400\r\n\r\n", status, content_type, body.len());
     let _ = stream.write_all(header.as_bytes());
     let _ = stream.write_all(body);
 }
