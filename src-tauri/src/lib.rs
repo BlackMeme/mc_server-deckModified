@@ -26,6 +26,7 @@ pub fn run() {
         )
         .invoke_handler(tauri::generate_handler![
             commands::get_status,
+            commands::get_system_metrics,
             commands::get_web_manager_info,
             commands::deploy_server,
             commands::start_server,
