@@ -1461,6 +1461,21 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         response(&mut stream, "200 OK", "application/json", &list_import_files(&engine).to_string());
         return;
     }
+    if method == "DELETE" && target.starts_with("/api/imports?filename=") {
+        let filename = query_value(target, "filename");
+        let result = safe_upload_name(&filename)
+            .ok_or_else(|| "Nom de fichier invalide.".to_string())
+            .and_then(|name| {
+                let path = find_import_file(&engine, &name);
+                if !path.is_file() { return Err("Fichier reçu introuvable.".into()); }
+                fs::remove_file(&path).map_err(|e| format!("Suppression impossible : {}", e))
+            });
+        match result {
+            Ok(()) => response(&mut stream, "200 OK", "application/json", &serde_json::json!({"message":"Fichier supprimé"}).to_string()),
+            Err(error) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()),
+        }
+        return;
+    }
     if method == "GET" && target == "/api/backups" {
         response(&mut stream, "200 OK", "application/json", &list_server_backups(&engine).to_string());
         return;
