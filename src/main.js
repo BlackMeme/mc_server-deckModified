@@ -16,7 +16,7 @@ let currentConfig = {
   ssh_pass: "deckcraft123",
   motd: "Minecraft Server on Steam Deck",
   difficulty: "normal",
-  max_players: 10,
+  max_players: 5,
   custom_env: {}
 };
 
@@ -532,7 +532,7 @@ function populateConfigForm() {
   // Inputs
   elements.cfgMotd.value = currentConfig.motd || "";
   elements.cfgDifficulty.value = currentConfig.difficulty || "normal";
-  elements.cfgMaxPlayers.value = currentConfig.max_players || 10;
+  elements.cfgMaxPlayers.value = currentConfig.max_players || 5;
   elements.cfgOnlineMode.checked = currentConfig.online_mode || false;
   elements.cfgWhitelist.checked = currentConfig.enable_whitelist || false;
   elements.cfgCrossplay.checked = currentConfig.crossplay !== false;
@@ -618,7 +618,7 @@ elements.configForm.addEventListener("submit", async (e) => {
     ssh_pass: elements.cfgSshPass.value.trim() || "deckcraft123",
     motd: elements.cfgMotd.value.trim(),
     difficulty: elements.cfgDifficulty.value,
-    max_players: parseInt(elements.cfgMaxPlayers.value) || 10,
+    max_players: parseInt(elements.cfgMaxPlayers.value) || 5,
     custom_env: {}
   };
 
