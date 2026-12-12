@@ -450,7 +450,7 @@ elements.btnRestartServer.addEventListener("click", async () => {
 
 const resetModpackButton = document.getElementById("btn-reset-modpack");
 if (resetModpackButton) resetModpackButton.addEventListener("click", async () => {
-  const confirmed = window.confirm("Réinitialiser l'environnement du modpack ? Le serveur sera arrêté, une sauvegarde complète sera créée, puis les fichiers du modpack seront supprimés. Le monde et les paramètres du serveur seront conservés. Cette opération peut prendre plusieurs minutes.");
+  const confirmed = window.confirm("Réinitialiser l'environnement du modpack ? Le serveur sera arrêté, une sauvegarde complète sera créée, puis les fichiers du modpack seront supprimés. Le monde, server.properties et les listes d’administration seront conservés. Le type de serveur sera remis sur Paper. Cette opération peut prendre plusieurs minutes.");
   if (!confirmed) return;
   resetModpackButton.disabled = true;
   showToast("Sauvegarde puis réinitialisation de l'environnement…", "info");
