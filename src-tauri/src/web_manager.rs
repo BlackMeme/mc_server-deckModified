@@ -448,6 +448,9 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
         let client = reqwest::Client::builder().user_agent("MCServerDeck/1.0 (Modrinth server installer)")
             .build().map_err(|e| e.to_string())?;
         let mut downloaded_total = 0u64;
+        let download_started = Instant::now();
+        let mut last_progress_update = Instant::now();
+        let mut last_progress_bytes = 0u64;
         for (index, item) in files.iter().enumerate() {
             if item.pointer("/env/server").and_then(Value::as_str) == Some("unsupported") { continue; }
             let relative = item.get("path").and_then(Value::as_str).ok_or("Chemin de mod manquant")?;
@@ -482,6 +485,17 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
                 output.write_all(&chunk).map_err(|e| format!("Écriture de {} impossible : {}", relative, e))?;
                 sha1.update(&chunk);
                 sha512.update(&chunk);
+                let progress_total = downloaded_total.saturating_add(actual_size);
+                if expected_total > 0 && (progress_total.saturating_sub(last_progress_bytes) >= 2 * 1024 * 1024 || last_progress_update.elapsed() >= Duration::from_secs(1)) {
+                    let percent = 8 + ((progress_total.min(expected_total) * 62 / expected_total) as u8);
+                    let elapsed = download_started.elapsed().as_secs_f64().max(0.5);
+                    let bytes_per_second = progress_total as f64 / elapsed;
+                    let remaining_seconds = if bytes_per_second > 0.0 { (expected_total.saturating_sub(progress_total) as f64 / bytes_per_second).ceil() as u64 } else { 0 };
+                    let eta = if remaining_seconds >= 60 { format!("~{} min restantes", (remaining_seconds + 59) / 60) } else { format!("~{} s restantes", remaining_seconds) };
+                    set_install_progress(engine, "downloads", percent, &format!("Téléchargement : {:.2}/{:.2} Gio · {} · fichier {}/{}", progress_total as f64 / 1_073_741_824.0, expected_total as f64 / 1_073_741_824.0, eta, index + 1, files.len()), false, false);
+                    last_progress_update = Instant::now();
+                    last_progress_bytes = progress_total;
+                }
             }
             output.flush().map_err(|e| e.to_string())?;
             if expected_size > 0 && actual_size != expected_size {
