@@ -561,6 +561,7 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
         let mut config = old_config.clone();
         config.server_type = server_type.into();
         config.version = minecraft.clone();
+        config.motd = pack_name.clone();
         config.crossplay = false;
         for key in ["MODRINTH_MODPACK", "MODRINTH_LOADER", "SERVER_PACK_START_SCRIPT", "SERVER_PACK_LOADER", "NEOFORGE_VERSION", "FORGE_VERSION", "FABRIC_LOADER_VERSION", "QUILT_LOADER_VERSION"] {
             config.custom_env.remove(key);
@@ -708,6 +709,11 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
     let version = if is_atm10_aero { "1.21.1".to_string() } else { config_old.version.clone() };
     let java_image = java_image_for_minecraft(&version);
     let loader_name = if is_atm10_aero { "NeoForge" } else { "Archive serveur" };
+    let display_pack_name = if is_atm10_aero {
+        "All The Mods 10 Aeronautics".to_string()
+    } else {
+        name.rsplit_once('.').map(|(stem, _)| stem).unwrap_or(&name).to_string()
+    };
 
     set_install_progress(engine, "preparation", 55, "Détection du script serveur et préparation du remplacement…", false, false);
     let status = runtime.block_on(engine.get_pod_status_detailed());
@@ -750,6 +756,7 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
     let mut config = config_old.clone();
     config.server_type = "CUSTOM".into();
     config.version = version.clone();
+    config.motd = display_pack_name.clone();
     config.crossplay = false;
     config.custom_env.remove("MODRINTH_MODPACK");
     config.custom_env.insert("SERVER_PACK_START_SCRIPT".into(), script.into());
@@ -768,7 +775,7 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
 
     let _ = fs::remove_dir_all(&stage);
     let metadata = serde_json::json!({
-        "name": if is_atm10_aero { "All The Mods 10 Aeronautics" } else { name.trim_end_matches(".zip") },
+        "name": display_pack_name,
         "minecraft": version,
         "loader": {"name": loader_name, "version": "fourni par l'archive"},
         "java_image": java_image,
