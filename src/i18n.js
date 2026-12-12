@@ -806,6 +806,27 @@ export const SUPPORTED_LANGUAGES = [
 
 // Current active language (Default is English 'en')
 let currentLang = "en";
+let nozomiVoiceEnabled = false;
+try { nozomiVoiceEnabled = localStorage.getItem("mc_deck_nozomi_voice") === "true"; } catch (_) {}
+const NOZOMI_EN_LINES = {
+  "status.running": "Server Active — pahya!",
+  "status.optimal": "Optimal — shiny!",
+  "controls.start": "Start Server ☆",
+  "terminal.initial_ready": "[MC Server Deck] Ready. Click 'Start Server' to begin. Pahya! All aboard!",
+  "toast.starting": "Starting mc-pod… pahya!",
+  "toast.stopping": "Stopping mc-pod… pahya!",
+  "toast.restarting": "Restarting mc-pod… all aboard!",
+  "toast.perms_fixed": "Permissions fixed successfully in ~/minecraft-server/data. Pahya!"
+};
+
+export function getNozomiVoice() { return nozomiVoiceEnabled; }
+
+export function setNozomiVoice(enabled) {
+  nozomiVoiceEnabled = Boolean(enabled) && currentLang === "en";
+  try { localStorage.setItem("mc_deck_nozomi_voice", String(nozomiVoiceEnabled)); } catch (_) {}
+  applyTranslations();
+  return nozomiVoiceEnabled;
+}
 
 export function getLanguage() {
   return currentLang;
@@ -846,6 +867,7 @@ export function t(key, params = {}) {
   for (const [k, v] of Object.entries(params)) {
     text = text.replace(new RegExp(`\\{${k}\\}`, "g"), v);
   }
+  if (currentLang === "en" && nozomiVoiceEnabled && NOZOMI_EN_LINES[key]) text = NOZOMI_EN_LINES[key];
   return text;
 }
 
