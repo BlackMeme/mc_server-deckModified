@@ -867,49 +867,65 @@ fn query_value(target: &str, key: &str) -> String {
     }).unwrap_or_default()
 }
 
-fn resolve_data_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
+fn safe_data_relative(relative: &str) -> Result<PathBuf, String> {
     let rel = Path::new(relative);
-    if rel.components().any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_))) {
+    if rel.is_absolute() || rel.components().any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_))) {
         return Err("Chemin non autorisé".into());
     }
-    let canonical_root = root.canonicalize().map_err(|e| format!("Dossier serveur inaccessible : {}", e))?;
-    let candidate = canonical_root.join(rel);
-    let canonical = candidate.canonicalize().map_err(|e| format!("Chemin introuvable : {}", e))?;
-    if !canonical.starts_with(&canonical_root) { return Err("Accès en dehors du dossier serveur refusé".into()); }
-    Ok(canonical)
+    if relative.bytes().any(|b| b == 0) { return Err("Chemin non autorisé".into()); }
+    Ok(rel.to_path_buf())
 }
 
-fn list_data_files(root: &Path, relative: &str) -> Result<Value, String> {
-    let dir = resolve_data_path(root, relative)?;
-    if !dir.is_dir() { return Err("Ce chemin n'est pas un dossier".into()); }
+async fn resolve_container_data_path(engine: &SharedPodmanEngine, relative: &str) -> Result<PathBuf, String> {
+    let rel = safe_data_relative(relative)?;
+    let root = engine.data_dir.to_string_lossy().to_string();
+    let candidate = engine.data_dir.join(rel).to_string_lossy().to_string();
+    let (root_ok, canonical_root) = engine.run_podman(&["unshare", "realpath", "-e", "--", &root]).await;
+    if !root_ok { return Err(format!("Dossier serveur inaccessible dans l'espace Podman : {}", canonical_root)); }
+    let (path_ok, canonical) = engine.run_podman(&["unshare", "realpath", "-e", "--", &candidate]).await;
+    if !path_ok { return Err(format!("Chemin introuvable ou inaccessible : {}", canonical)); }
+    let root_prefix = canonical_root.trim_end_matches('/');
+    if canonical != root_prefix && !canonical.starts_with(&format!("{}/", root_prefix)) {
+        return Err("Accès en dehors du dossier serveur refusé".into());
+    }
+    Ok(PathBuf::from(canonical))
+}
+
+async fn list_data_files(engine: &SharedPodmanEngine, relative: &str) -> Result<Value, String> {
+    let dir = resolve_container_data_path(engine, relative).await?;
+    let dir_raw = dir.to_string_lossy().to_string();
+    let format = "%f\\t%y\\t%s\\n";
+    let (ok, output) = engine.run_podman(&["unshare", "find", &dir_raw, "-mindepth", "1", "-maxdepth", "1", "-printf", format]).await;
+    if !ok { return Err(format!("Lecture du dossier impossible via Podman : {}", output)); }
     let mut entries = Vec::new();
-    for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let path = entry.path();
-        let canonical = match path.canonicalize() { Ok(p) if p.starts_with(root.canonicalize().map_err(|e| e.to_string())?) => p, _ => continue };
-        let metadata = fs::metadata(&canonical).map_err(|e| e.to_string())?;
-        let name = entry.file_name().to_string_lossy().to_string();
-        let child = if relative.is_empty() { name.clone() } else { format!("{}/{}", relative.trim_end_matches('/'), name) };
-        entries.push(serde_json::json!({
-            "name": name, "path": child, "directory": metadata.is_dir(),
-            "bytes": if metadata.is_file() { metadata.len() } else { 0 }
-        }));
+    for line in output.lines() {
+        let mut fields = line.splitn(3, '\\t');
+        let name = fields.next().unwrap_or("");
+        let kind = fields.next().unwrap_or("");
+        let bytes = fields.next().unwrap_or("0").parse::<u64>().unwrap_or(0);
+        if name.is_empty() || name == "." || name == ".." || name.chars().any(|c| c.is_control()) || kind == "l" { continue; }
+        let child = if relative.is_empty() { name.to_string() } else { format!("{}/{}", relative.trim_end_matches('/'), name) };
+        entries.push(serde_json::json!({"name":name,"path":child,"directory":kind=="d","bytes":if kind=="f"{bytes}else{0}}));
     }
     entries.sort_by(|a,b| {
         let ad = a["directory"].as_bool().unwrap_or(false);
         let bd = b["directory"].as_bool().unwrap_or(false);
         bd.cmp(&ad).then_with(|| a["name"].as_str().unwrap_or("").to_lowercase().cmp(&b["name"].as_str().unwrap_or("").to_lowercase()))
     });
-    Ok(serde_json::json!({"path": relative, "entries": entries}))
+    Ok(serde_json::json!({"path":relative,"entries":entries}))
 }
 
-fn read_data_file(root: &Path, relative: &str) -> Result<Value, String> {
-    let file = resolve_data_path(root, relative)?;
-    if !file.is_file() { return Err("Ce chemin n'est pas un fichier".into()); }
-    let metadata = fs::metadata(&file).map_err(|e| e.to_string())?;
-    if metadata.len() > 1024 * 1024 { return Err("Aperçu limité aux fichiers de 1 Mio. Télécharge ce fichier avec SFTP pour le consulter.".into()); }
-    let content = fs::read_to_string(&file).map_err(|_| "Fichier binaire ou encodage non UTF-8 : consulte-le avec SFTP.".to_string())?;
-    Ok(serde_json::json!({"path": relative, "content": content, "bytes": metadata.len()}))
+async fn read_data_file(engine: &SharedPodmanEngine, relative: &str) -> Result<Value, String> {
+    let file = resolve_container_data_path(engine, relative).await?;
+    let file_raw = file.to_string_lossy().to_string();
+    let (stat_ok, size_text) = engine.run_podman(&["unshare", "stat", "-c", "%s", "--", &file_raw]).await;
+    if !stat_ok { return Err(format!("Lecture des métadonnées impossible : {}", size_text)); }
+    let size = size_text.trim().parse::<u64>().map_err(|_| "Taille de fichier invalide")?;
+    if size > 1024 * 1024 { return Err("Aperçu limité aux fichiers de 1 Mio. Télécharge ce fichier avec SFTP pour le consulter.".into()); }
+    let (read_ok, content) = engine.run_podman(&["unshare", "cat", "--", &file_raw]).await;
+    if !read_ok { return Err(format!("Lecture du fichier impossible via Podman : {}", content)); }
+    if content.contains('\\u{fffd}') { return Err("Fichier binaire ou encodage non UTF-8 : consulte-le avec SFTP.".into()); }
+    Ok(serde_json::json!({"path":relative,"content":content,"bytes":size}))
 }
 
 async fn modrinth_search(query: &str) -> Result<Value, String> {
@@ -1075,6 +1091,63 @@ async fn import_world_from_inbox(engine: &SharedPodmanEngine, filename: &str, wo
         "world":world_name,
         "previous_world_backup":current_backup.map(|p|p.file_name().unwrap_or_default().to_string_lossy().to_string()),
         "replaced_world_backup":replaced_backup.map(|p|p.file_name().unwrap_or_default().to_string_lossy().to_string())
+    }))
+}
+
+pub async fn reset_modpack_environment(engine: &SharedPodmanEngine) -> Result<Value, String> {
+    let status = engine.get_pod_status_detailed().await;
+    if status.containers.get("mc-server").map(|c| c.status.eq_ignore_ascii_case("running")).unwrap_or(false) {
+        engine.stop_pod().await.map_err(|e| format!("Arrêt du serveur impossible : {}", e))?;
+    }
+
+    let data_path = engine.data_dir.to_string_lossy().to_string();
+    let (size_ok, size_output) = engine.run_podman(&["unshare", "du", "-sb", "--", &data_path]).await;
+    if !size_ok { return Err(format!("Impossible d'évaluer la taille des données avant sauvegarde : {}", size_output)); }
+    let data_bytes = size_output.split_whitespace().next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+    ensure_disk_space(&engine.base_dir, data_bytes.saturating_add(512 * 1024 * 1024), "la sauvegarde de sécurité avant réinitialisation")?;
+
+    let backups = engine.base_dir.join("backups");
+    fs::create_dir_all(&backups).map_err(|e| format!("Création du dossier de sauvegarde impossible : {}", e))?;
+    let backup = backups.join(format!("pre-reset-modpack-{}.tar", chrono::Local::now().format("%Y%m%d-%H%M%S")));
+    let backup_raw = backup.to_string_lossy().to_string();
+    let (saved, detail) = engine.run_podman(&["unshare", "tar", "-C", &data_path, "-cpf", &backup_raw, "."]).await;
+    if !saved { let _ = fs::remove_file(&backup); return Err(format!("Sauvegarde de sécurité impossible ; aucune donnée n'a été effacée : {}", detail)); }
+
+    let pack_dirs = ["mods","config","defaultconfigs","kubejs","scripts","resourcepacks","shaderpacks","libraries","versions","crash-reports"];
+    let paths = pack_dirs.iter().map(|name| engine.data_dir.join(name).to_string_lossy().to_string()).collect::<Vec<_>>();
+    let mut remove_args: Vec<&str> = vec!["unshare","rm","-rf","--"];
+    remove_args.extend(paths.iter().map(|p| p.as_str()));
+    let (removed_dirs, remove_detail) = engine.run_podman(&remove_args).await;
+    if !removed_dirs { return Err(format!("Sauvegarde créée ({}), mais suppression des dossiers du modpack impossible : {}", backup.file_name().unwrap_or_default().to_string_lossy(), remove_detail)); }
+
+    let (removed_files, file_detail) = engine.run_podman(&[
+        "unshare","find",&data_path,"-maxdepth","1","-type","f","(",
+        "-iname","*.jar","-o","-iname","*.sh","-o","-iname","user_jvm_args.txt",
+        "-o","-iname","unix_args.txt","-o","-iname","modrinth.index.json","-o","-iname","manifest.json",
+        ")", "-delete"
+    ]).await;
+    if !removed_files { return Err(format!("Les dossiers du modpack ont été supprimés et sauvegardés, mais certains fichiers de démarrage n'ont pas pu être retirés : {}", file_detail)); }
+
+    let mut config = engine.load_config();
+    config.server_type = "PAPER".into();
+    config.custom_env.retain(|key, _| {
+        let key = key.to_ascii_uppercase();
+        !key.starts_with("MODRINTH_") && !key.starts_with("NEOFORGE_")
+            && !key.starts_with("FORGE_") && !key.starts_with("FABRIC_")
+            && !key.starts_with("QUILT_")
+    });
+    engine.save_config(&config);
+    let metadata = engine.base_dir.join("active_modpack.json");
+    let _ = fs::remove_file(metadata);
+    let _ = fs::remove_file(engine.base_dir.join("install_progress.json"));
+
+    let deployment = engine.deploy_server(config).await
+        .map_err(|e| format!("Fichiers du modpack nettoyés et sauvegardés, mais recréation du serveur vierge impossible : {}", e))?;
+    Ok(serde_json::json!({
+        "message":"Environnement du modpack réinitialisé. Le monde, server.properties et les listes d'administration ont été conservés. Le serveur est recréé et reste arrêté.",
+        "backup":backup.file_name().unwrap_or_default().to_string_lossy(),
+        "deployment":deployment,
+        "world_preserved":true
     }))
 }
 
@@ -1508,6 +1581,17 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         }
         return;
     }
+    if method == "POST" && target == "/api/reset-modpack" {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime {
+            Ok(rt) => match rt.block_on(reset_modpack_environment(&engine)) {
+                Ok(data) => response(&mut stream, "200 OK", "application/json", &data.to_string()),
+                Err(error) => response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error}).to_string())
+            },
+            Err(error) => response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error.to_string()}).to_string())
+        }
+        return;
+    }
     if method == "DELETE" && target.starts_with("/api/imports?filename=") {
         let filename = query_value(target, "filename");
         match delete_import_file(&engine, &filename) {
@@ -1639,15 +1723,23 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         ("200 OK", "application/json", serde_json::json!({"config":config,"modpack":modpack}).to_string())
     } else if method == "GET" && target.starts_with("/api/files") {
         let relative = query_value(target, "path");
-        match list_data_files(&engine.data_dir, &relative) {
-            Ok(data) => ("200 OK", "application/json", data.to_string()),
-            Err(error) => ("400 Bad Request", "application/json", serde_json::json!({"error":error}).to_string())
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime {
+            Ok(rt) => match rt.block_on(list_data_files(&engine, &relative)) {
+                Ok(data) => ("200 OK", "application/json", data.to_string()),
+                Err(error) => ("400 Bad Request", "application/json", serde_json::json!({"error":error}).to_string())
+            },
+            Err(error) => ("500 Internal Server Error", "application/json", serde_json::json!({"error":error.to_string()}).to_string())
         }
     } else if method == "GET" && target.starts_with("/api/file?") {
         let relative = query_value(target, "path");
-        match read_data_file(&engine.data_dir, &relative) {
-            Ok(data) => ("200 OK", "application/json", data.to_string()),
-            Err(error) => ("400 Bad Request", "application/json", serde_json::json!({"error":error}).to_string())
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime {
+            Ok(rt) => match rt.block_on(read_data_file(&engine, &relative)) {
+                Ok(data) => ("200 OK", "application/json", data.to_string()),
+                Err(error) => ("400 Bad Request", "application/json", serde_json::json!({"error":error}).to_string())
+            },
+            Err(error) => ("500 Internal Server Error", "application/json", serde_json::json!({"error":error.to_string()}).to_string())
         }
     } else if method == "GET" && target == "/api/status" {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
