@@ -894,12 +894,12 @@ async fn resolve_container_data_path(engine: &SharedPodmanEngine, relative: &str
 async fn list_data_files(engine: &SharedPodmanEngine, relative: &str) -> Result<Value, String> {
     let dir = resolve_container_data_path(engine, relative).await?;
     let dir_raw = dir.to_string_lossy().to_string();
-    let format = "%f\\t%y\\t%s\\n";
+    let format = "%f\t%y\t%s\\n";
     let (ok, output) = engine.run_podman(&["unshare", "find", &dir_raw, "-mindepth", "1", "-maxdepth", "1", "-printf", format]).await;
     if !ok { return Err(format!("Lecture du dossier impossible via Podman : {}", output)); }
     let mut entries = Vec::new();
     for line in output.lines() {
-        let mut fields = line.splitn(3, '\\t');
+        let mut fields = line.splitn(3, '\t');
         let name = fields.next().unwrap_or("");
         let kind = fields.next().unwrap_or("");
         let bytes = fields.next().unwrap_or("0").parse::<u64>().unwrap_or(0);
@@ -924,7 +924,7 @@ async fn read_data_file(engine: &SharedPodmanEngine, relative: &str) -> Result<V
     if size > 1024 * 1024 { return Err("Aperçu limité aux fichiers de 1 Mio. Télécharge ce fichier avec SFTP pour le consulter.".into()); }
     let (read_ok, content) = engine.run_podman(&["unshare", "cat", "--", &file_raw]).await;
     if !read_ok { return Err(format!("Lecture du fichier impossible via Podman : {}", content)); }
-    if content.contains('\\u{fffd}') { return Err("Fichier binaire ou encodage non UTF-8 : consulte-le avec SFTP.".into()); }
+    if content.contains('\u{fffd}') { return Err("Fichier binaire ou encodage non UTF-8 : consulte-le avec SFTP.".into()); }
     Ok(serde_json::json!({"path":relative,"content":content,"bytes":size}))
 }
 
