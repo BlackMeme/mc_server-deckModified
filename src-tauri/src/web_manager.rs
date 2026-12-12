@@ -1186,10 +1186,10 @@ async fn list_import_files(engine: &SharedPodmanEngine) -> Value {
         }
     }
     let sftp_inbox = import_inbox().to_string_lossy().to_string();
-    let (listed, output) = engine.run_podman(&["unshare","find",&sftp_inbox,"-mindepth","1","-maxdepth","1","-type","f","-printf","%f\\t%s\\n"]).await;
+    let (listed, output) = engine.run_podman(&["unshare","find",&sftp_inbox,"-mindepth","1","-maxdepth","1","-type","f","-printf","%f\t%s\n"]).await;
     if listed {
         for line in output.lines() {
-            let mut fields = line.splitn(2, '\\t');
+            let mut fields = line.splitn(2, '\t');
             let name = fields.next().unwrap_or("");
             let bytes = fields.next().unwrap_or("0").parse::<u64>().unwrap_or(0);
             if safe_upload_name(name).is_some() && !files.iter().any(|item: &Value| item.get("filename").and_then(Value::as_str)==Some(name)) {
