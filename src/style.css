@@ -1638,3 +1638,26 @@ html[data-theme="nozomi"] .nav-tab.active{background:linear-gradient(135deg,#276
 .btn-reset-modpack svg{width:17px;height:17px}
 @media(max-width:900px){.nozomi-ticket-banner{padding-right:180px!important}.nozomi-ticket-portrait{right:42px!important;width:180px!important;height:180px!important}.locomotive-panel{padding-right:180px!important}.locomotive-nozomi{right:4px;width:180px;height:180px}}
 @media(max-width:650px){.nozomi-ticket-banner{padding:20px 118px 20px 18px!important;min-height:150px}.nozomi-ticket-banner .ticket-art{width:54px}.nozomi-ticket-portrait{right:20px!important;width:130px!important;height:130px!important}.nozomi-ticket-banner .ticket-copy strong{font-size:21px}.nozomi-ticket-banner .ticket-copy small{font-size:8px}.locomotive-panel{padding:18px!important}.locomotive-nozomi{opacity:.13;right:-20px;width:190px;height:190px}.locomotive-gauges{gap:12px}.rail-gauge{width:78px;height:78px}.rail-gauge span{font-size:16px}}
+
+/* Final Steam Deck rail sizing: stable hit targets and readable labels at Deck resolution. */
+@media(min-width:721px){
+ .app-header .nav-tabs{width:236px!important;min-width:236px!important;padding:20px 14px!important;gap:9px!important;overflow-x:hidden!important;overflow-y:auto!important}
+ .app-header .nav-tab{width:100%!important;min-width:0!important;min-height:54px!important;padding:13px 15px!important;display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:13px!important;font-size:.92rem!important;line-height:1.2!important;white-space:normal!important;border-radius:13px!important}
+ .app-header .nav-tab span{display:inline!important;font-size:inherit!important;line-height:1.2!important}
+ .app-header .nav-tab .tab-icon{width:22px!important;height:22px!important;flex:0 0 22px!important;font-size:20px!important}
+ .main-body{margin-left:236px!important;width:calc(100% - 236px)!important;padding:24px 28px 42px!important}
+}
+@media(max-width:1050px) and (min-width:721px){.app-header .nav-tabs{width:220px!important;min-width:220px!important}.main-body{margin-left:220px!important;width:calc(100% - 220px)!important}}
+#console{scroll-margin-top:24px}
+/* Nozomi visual language: luminous green signal marks, railway arcs and emotion glints. */
+html[data-theme="nozomi"] .deck-layout:before{content:"✧";position:fixed;right:5%;top:17%;font-size:clamp(72px,10vw,150px);line-height:1;color:rgba(171,231,96,.1);text-shadow:0 0 36px rgba(171,231,96,.16);pointer-events:none;z-index:0}
+html[data-theme="nozomi"] .deck-layout:after{content:"✦  ✧  ✦";position:fixed;right:4%;bottom:7%;font-size:17px;letter-spacing:22px;color:#b5ed6a;text-shadow:0 0 14px #9ee85f;opacity:.36;pointer-events:none;z-index:0;animation:nozomiSignalPulse 4s ease-in-out infinite}
+html[data-theme="nozomi"] .main-body{background-image:radial-gradient(ellipse at 92% 18%,rgba(107,203,205,.08),transparent 30%),repeating-linear-gradient(115deg,transparent 0 74px,rgba(117,203,216,.018) 75px 76px)}
+html[data-theme="nozomi"] .nozomi-ticket-banner{background-image:linear-gradient(100deg,rgba(5,18,42,.96),rgba(8,38,65,.88) 65%,rgba(12,63,80,.72)),url('/assets/nozomi-portrait.webp')!important;background-position:center,right 8% center!important;background-size:cover,auto 120%!important;background-repeat:no-repeat!important}
+html[data-theme="nozomi"] .nozomi-ticket-banner:before{border-color:rgba(175,225,112,.38)}
+html[data-theme="nozomi"] .card:after,html[data-theme="nozomi"] .form-card:after{content:"✧";position:absolute;right:16px;top:12px;color:rgba(176,231,105,.34);font-size:16px;text-shadow:0 0 12px rgba(176,231,105,.4);pointer-events:none}
+html[data-nozomi-mode="true"] .nozomi-ticket-banner{box-shadow:0 0 0 1px rgba(173,231,102,.14),0 0 36px rgba(129,215,119,.12),inset 0 1px 0 #ffffff28}
+html[data-nozomi-mode="true"] .app-header .nav-tab.active{border-color:rgba(178,234,103,.65);box-shadow:0 0 22px rgba(153,222,96,.24),inset 0 1px 0 #ffffff38}
+html[data-nozomi-mode="true"] .btn-primary{box-shadow:0 0 16px rgba(125,215,140,.18)}
+@keyframes nozomiSignalPulse{0%,100%{opacity:.22;transform:translateY(0)}50%{opacity:.62;transform:translateY(-5px)}}
+@media(prefers-reduced-motion:reduce){html[data-theme="nozomi"] .deck-layout:after{animation:none}}
