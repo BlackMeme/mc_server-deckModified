@@ -1134,11 +1134,13 @@ pub async fn reset_modpack_environment(engine: &SharedPodmanEngine) -> Result<Va
 
     let mut config = engine.load_config();
     config.server_type = "PAPER".into();
+    config.motd = "Nozomi Express | Serveur Minecraft".into();
     config.custom_env.retain(|key, _| {
         let key = key.to_ascii_uppercase();
         !key.starts_with("MODRINTH_") && !key.starts_with("NEOFORGE_")
             && !key.starts_with("FORGE_") && !key.starts_with("FABRIC_")
-            && !key.starts_with("QUILT_")
+            && !key.starts_with("QUILT_") && !key.starts_with("SERVER_PACK_")
+            && key != "JAVA_IMAGE_TAG" && key != "MODS" && key != "PLUGINS"
     });
     engine.save_config(&config);
     let metadata = engine.base_dir.join("active_modpack.json");
