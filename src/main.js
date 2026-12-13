@@ -137,7 +137,16 @@ const elements = {
 function showToast(message, type = "info") {
   const toast = document.createElement("div");
   toast.className = `toast toast-${type}`;
-  toast.textContent = message;
+  if (type === "info" || type === "error") {
+    const animation = document.createElement("img");
+    animation.src = "https://i.pinimg.com/originals/06/ab/be/06abbe5eddb3924962bd9f5bb754575d.gif";
+    animation.alt = "Nozomi";
+    animation.onerror = () => { animation.onerror = null; animation.remove(); };
+    toast.appendChild(animation);
+  }
+  const label = document.createElement("span");
+  label.textContent = message;
+  toast.appendChild(label);
   elements.toastContainer.appendChild(toast);
   setTimeout(() => {
     toast.style.opacity = "0";
