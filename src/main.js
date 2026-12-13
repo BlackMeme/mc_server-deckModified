@@ -213,6 +213,9 @@ async function refreshActiveModpackInfo() {
   try {
     const modpack = await invoke("get_active_modpack_info");
     const config = await invoke("load_config");
+    const selectedEngine = document.querySelector(`input[name="server_type"][value="${String(config.server_type || "PAPER").toUpperCase()}"]`);
+    if (selectedEngine) selectedEngine.checked = true;
+    document.querySelectorAll(".type-card").forEach(card => card.classList.toggle("active", !!card.querySelector('input[name="server_type"]:checked')));
     if (modpack) {
       elements.dashboardVersionVal.textContent = `${modpack.minecraft || config.version} (Modrinth)`;
       elements.dashboardLoaderVal.textContent = `${modpack.loader?.name || "Auto"} ${modpack.loader?.version || ""}`.trim();
