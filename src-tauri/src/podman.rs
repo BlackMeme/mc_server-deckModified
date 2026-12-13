@@ -268,7 +268,12 @@ impl PodmanEngine {
         let eula_arg = "EULA=TRUE";
         let ver_env = format!("VERSION={}", config.version);
         let mem_env = format!("MEMORY={}", memory_str);
-        let type_env = format!("TYPE={}", config.server_type.to_uppercase());
+        let normalized_type = config.server_type.trim().to_uppercase();
+        let safe_type = match normalized_type.as_str() {
+            "PAPER" | "PURPUR" | "SPIGOT" | "VANILLA" | "FABRIC" | "FORGE" | "NEOFORGE" | "QUILT" | "MODRINTH" | "CUSTOM" => normalized_type.as_str(),
+            _ => "PAPER",
+        };
+        let type_env = format!("TYPE={}", safe_type);
         let online_env = format!("ONLINE_MODE={}", online_str);
         let wl_env = format!("ENABLE_WHITELIST={}", whitelist_str);
         let enf_wl_env = format!("ENFORCE_WHITELIST={}", whitelist_str);
