@@ -631,10 +631,10 @@ fn detect_server_pack_minecraft_version(root: &Path) -> Option<String> {
 }
 
 fn detect_server_pack_loader(root: &Path, script: &str) -> String {
-    let script_text = fs::read_to_string(root.join(script)).unwrap_or_default().to_ascii_lowercase();
     let mut pending = vec![root.to_path_buf()];
     let mut visited = 0usize;
     let mut found = String::new();
+    let script_text = fs::read_to_string(root.join(script)).unwrap_or_default().to_ascii_lowercase();
     while let Some(dir) = pending.pop() {
         if visited >= 12000 { break; }
         let entries = match fs::read_dir(&dir) { Ok(v) => v, Err(_) => continue };
@@ -642,19 +642,39 @@ fn detect_server_pack_loader(root: &Path, script: &str) -> String {
             visited += 1;
             let path = entry.path();
             let lower = path.to_string_lossy().to_ascii_lowercase();
+            let filename = path.file_name().and_then(|v| v.to_str()).unwrap_or("").to_ascii_lowercase();
             if path.is_dir() {
                 if visited < 12000 { pending.push(path); }
                 continue;
             }
-            if lower.contains("/net/neoforged/neoforge/") || lower.contains("/net/neoforged/forge/") {
+            if lower.contains("/net/neoforged/neoforge/") || lower.contains("/net/neoforged/forge/")
+                || (filename.starts_with("neoforge-") && filename.ends_with("-installer.jar")) {
                 return "NEOFORGE".into();
             }
-            if lower.contains("/net/minecraftforge/forge/") { found = "FORGE".into(); }
-            if lower.contains("/net/fabricmc/fabric-loader/") || lower.ends_with("/fabric-server-launch.jar") {
+            if lower.contains("/net/minecraftforge/forge/") || (filename.starts_with("forge-") && filename.ends_with("-installer.jar")) {
+                found = "FORGE".into();
+            }
+            if lower.contains("/net/fabricmc/fabric-loader/") || filename == "fabric-server-launch.jar" {
                 if found.is_empty() { found = "FABRIC".into(); }
             }
-            if lower.contains("/org/quiltmc/quilt-loader/") {
+            if lower.contains("/org/quiltmc/quilt-loader/") || filename == "quilt-server-launch.jar" {
                 if found.is_empty() { found = "QUILT".into(); }
+            }
+            if filename == "startserver.bat" || filename == "run.bat" || filename == "manifest.json" || filename == "modrinth.index.json" {
+                let contents = fs::read_to_string(&path).unwrap_or_default().to_ascii_lowercase();
+                if contents.contains("neoforge_version") || contents.contains("net/neoforged")
+                    || contents.contains("neoforge-") || contents.contains("\"neoforge\"") {
+                    return "NEOFORGE".into();
+                }
+                if contents.contains("minecraftforge") || contents.contains("forge-") || contents.contains("\"forge\"") {
+                    found = "FORGE".into();
+                }
+                if contents.contains("fabric-loader") || contents.contains("\"fabric-loader\"") {
+                    if found.is_empty() { found = "FABRIC".into(); }
+                }
+                if contents.contains("quilt-loader") || contents.contains("\"quilt-loader\"") {
+                    if found.is_empty() { found = "QUILT".into(); }
+                }
             }
         }
     }
@@ -664,6 +684,56 @@ fn detect_server_pack_loader(root: &Path, script: &str) -> String {
     if script_text.contains("fabric-loader") || script_text.contains("fabric-server-launch") { return "FABRIC".into(); }
     if script_text.contains("quilt-loader") { return "QUILT".into(); }
     "CUSTOM".into()
+}
+
+fn detect_server_pack_loader_version(root: &Path, loader: &str) -> Option<String> {
+    for filename in ["manifest.json", "modrinth.index.json"] {
+        let path = root.join(filename);
+        let bytes = match fs::read(&path) { Ok(v) => v, Err(_) => continue };
+        let manifest: Value = match serde_json::from_slice(&bytes) { Ok(v) => v, Err(_) => continue };
+        if let Some(loaders) = manifest.get("modLoaders").and_then(Value::as_array) {
+            for entry in loaders {
+                let id = entry.get("id").and_then(Value::as_str).unwrap_or("");
+                let prefix = match loader { "NEOFORGE" => "neoforge-", "FORGE" => "forge-", "FABRIC" => "fabric-", "QUILT" => "quilt-", _ => "" };
+                if !prefix.is_empty() && id.to_ascii_lowercase().starts_with(prefix) {
+                    return Some(id[prefix.len()..].to_string());
+                }
+            }
+        }
+        if let Some(deps) = manifest.get("dependencies").and_then(Value::as_object) {
+            let key = match loader { "NEOFORGE" => "neoforge", "FORGE" => "forge", "FABRIC" => "fabric-loader", "QUILT" => "quilt-loader", _ => "" };
+            if let Some(version) = deps.get(key).and_then(Value::as_str) { return Some(version.to_string()); }
+        }
+    }
+    let mut pending = vec![root.to_path_buf()];
+    let mut visited = 0usize;
+    while let Some(dir) = pending.pop() {
+        if visited >= 12000 { break; }
+        let entries = match fs::read_dir(&dir) { Ok(v) => v, Err(_) => continue };
+        for entry in entries.flatten() {
+            visited += 1;
+            let path = entry.path();
+            if path.is_dir() { pending.push(path); continue; }
+            let filename = path.file_name().and_then(|v| v.to_str()).unwrap_or("").to_ascii_lowercase();
+            match loader {
+                "NEOFORGE" if filename.starts_with("neoforge-") && filename.ends_with("-installer.jar") =>
+                    return filename.strip_prefix("neoforge-")?.strip_suffix("-installer.jar").map(str::to_string),
+                "FORGE" if filename.starts_with("forge-") && filename.ends_with("-installer.jar") =>
+                    return filename.strip_prefix("forge-")?.strip_suffix("-installer.jar").map(str::to_string),
+                _ => {}
+            }
+            if loader == "NEOFORGE" && (filename == "startserver.bat" || filename == "run.bat") {
+                let text = fs::read_to_string(&path).unwrap_or_default();
+                if let Some(value) = text.lines().find_map(|line| {
+                    let line = line.trim();
+                    if line.to_ascii_uppercase().starts_with("SET NEOFORGE_VERSION=") {
+                        line.split_once('=').map(|(_, v)| v.trim().trim_matches('"').to_string())
+                    } else { None }
+                }) { if !value.is_empty() { return Some(value); } }
+            }
+        }
+    }
+    None
 }
 
 pub fn detect_active_loader(engine: &SharedPodmanEngine) -> Value {
