@@ -1695,3 +1695,31 @@ html[data-theme="nozomi"] .btn-primary{background:linear-gradient(110deg,#174f9d
 html[data-theme="nozomi"] .nozomi-voice-option{border-color:rgba(226,194,128,.5);background:linear-gradient(120deg,rgba(18,65,123,.85),rgba(8,31,72,.92));color:#d3f0e5;box-shadow:0 0 16px rgba(102,207,214,.12)}
 
 html[data-theme="nozomi"] .locomotive-panel{background-image:linear-gradient(145deg,rgba(8,29,69,.94),rgba(17,58,112,.82) 55%,rgba(5,22,54,.96)),url("../assets/nozomi-railway.svg")!important;background-position:center,right 12px bottom 4px!important;background-size:cover,46% auto!important;background-repeat:no-repeat!important}
+
+/* Steam Deck sidebar: fixed rail geometry, no clipped glyphs or overlapping labels. */
+@media(min-width:901px){
+ .app-header .nav-tabs{top:68px!important;bottom:0!important;left:0!important;width:232px!important;min-width:232px!important;height:auto!important;display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:8px!important;padding:18px 12px 28px!important;overflow-x:hidden!important;overflow-y:auto!important;scrollbar-gutter:stable;}
+ .app-header .nav-tab{display:flex!important;flex:0 0 auto!important;align-items:center!important;justify-content:flex-start!important;gap:12px!important;width:100%!important;min-width:0!important;min-height:50px!important;height:auto!important;padding:12px 13px!important;white-space:normal!important;overflow:hidden!important;line-height:1.2!important;text-align:left!important;}
+ .app-header .nav-tab .tab-icon{display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 24px!important;width:24px!important;height:24px!important;max-width:24px!important;margin:0!important;overflow:visible!important;}
+ .app-header .nav-tab span:not(.tab-icon){display:block!important;flex:1 1 auto!important;min-width:0!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important;line-height:1.22!important;}
+ .main-body{margin-left:232px!important;width:calc(100% - 232px)!important;min-width:0!important;}
+ .tab-content{max-width:1800px!important;}
+}
+@media(min-width:901px) and (max-width:1120px){.app-header .nav-tabs{width:204px!important;min-width:204px!important}.main-body{margin-left:204px!important;width:calc(100% - 204px)!important}}
+/* Console controls and terminal must remain separated at the Steam Deck's 1280x800 viewport. */
+.terminal-container{min-height:320px!important;height:min(52vh,560px)!important}
+.terminal-header{flex:0 0 42px!important;min-width:0!important}
+.term-title{min-width:0!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
+.term-tools{flex:0 0 auto!important}
+.terminal-body{min-height:0!important;overflow-anchor:none!important;scroll-behavior:auto!important}
+/* Steam Deck locomotive telemetry: keep decorative gauge stems out of the heading and values. */
+.locomotive-panel{padding-top:26px!important;padding-bottom:26px!important}
+.locomotive-heading{position:relative;z-index:2;min-height:54px;margin-bottom:22px!important}
+.locomotive-gauges{position:relative;z-index:2;align-items:flex-start!important;padding-top:5px!important}
+.locomotive-gauge-card{min-height:132px!important;justify-content:flex-start!important}
+.rail-gauge{flex:0 0 auto!important;margin-top:3px!important}
+
+/* Place the server controls immediately after the console on the dashboard. */
+#tab-dashboard{display:flex;flex-direction:column}
+#tab-dashboard>.controls-bar{order:2}
+#tab-dashboard>.terminal-container{order:1}
