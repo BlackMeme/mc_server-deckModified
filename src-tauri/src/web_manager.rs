@@ -913,6 +913,7 @@ exec java @user_jvm_args.txt @libraries/net/neoforged/neoforge/$VERSION/unix_arg
         "QUILT" => "Quilt",
         _ => "Loader fourni par l'archive",
     };
+    let loader_version = detect_server_pack_loader_version(&server_root, &detected_loader);
     let display_pack_name = if is_atm10_aero {
         "All The Mods 10 Aeronautics".to_string()
     } else {
@@ -966,10 +967,16 @@ exec java @user_jvm_args.txt @libraries/net/neoforged/neoforge/$VERSION/unix_arg
         "NEOFORGE_VERSION", "FORGE_VERSION", "FABRIC_LOADER_VERSION", "QUILT_LOADER_VERSION"] {
         config.custom_env.remove(key);
     }
-    config.custom_env.insert("SERVER_PACK_START_SCRIPT".into(), script.into());
     config.custom_env.insert("JAVA_IMAGE_TAG".into(), java_image.into());
-    if detected_loader != "CUSTOM" {
-        config.custom_env.insert("SERVER_PACK_LOADER".into(), loader_name.into());
+    let loader_env = match detected_loader.as_str() {
+        "NEOFORGE" => Some("NEOFORGE_VERSION"),
+        "FORGE" => Some("FORGE_VERSION"),
+        "FABRIC" => Some("FABRIC_LOADER_VERSION"),
+        "QUILT" => Some("QUILT_LOADER_VERSION"),
+        _ => None,
+    };
+    if let (Some(key), Some(version)) = (loader_env, loader_version.as_ref()) {
+        config.custom_env.insert(key.into(), version.clone());
     }
     if let Err(error) = runtime.block_on(engine.deploy_server(config)) {
         let _ = runtime.block_on(engine.stop_pod());
@@ -984,7 +991,7 @@ exec java @user_jvm_args.txt @libraries/net/neoforged/neoforge/$VERSION/unix_arg
     let metadata = serde_json::json!({
         "name": display_pack_name,
         "minecraft": version,
-        "loader": {"name": loader_name, "version": "fourni par l'archive"},
+        "loader": {"name": loader_name, "version": loader_version.as_deref().unwrap_or("version fournie par l'archive")},
         "java_image": java_image,
         "filename": name,
         "installed_at": chrono::Utc::now().to_rfc3339(),
