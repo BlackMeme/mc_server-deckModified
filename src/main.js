@@ -706,6 +706,26 @@ elements.configForm.addEventListener("submit", async (e) => {
   }
 });
 
+const detectLoaderButton = document.getElementById("btn-detect-loader");
+if (detectLoaderButton) detectLoaderButton.addEventListener("click", async () => {
+  detectLoaderButton.disabled = true;
+  try {
+    const result = await invoke("detect_server_loader");
+    if (!result.detected || !result.loader) {
+      showToast(result.source || "Aucun modloader détecté.", "error");
+      return;
+    }
+    const radio = document.querySelector(`input[name="server_type"][value="${result.loader}"]`);
+    if (radio) {
+      radio.checked = true;
+      document.querySelectorAll(".type-card").forEach(card => card.classList.toggle("active", card.contains(radio)));
+    }
+    showToast(`${result.loader}${result.version ? " " + result.version : ""} détecté. Vérifie le choix puis applique-le.`, "success");
+  } catch (error) {
+    showToast(t("toast.error", { err: error }), "error");
+  } finally { detectLoaderButton.disabled = false; }
+});
+
 const applyLoaderButton = document.getElementById("btn-apply-loader");
 if (applyLoaderButton) applyLoaderButton.addEventListener("click", async () => {
   const selected = document.querySelector('input[name="server_type"]:checked');
