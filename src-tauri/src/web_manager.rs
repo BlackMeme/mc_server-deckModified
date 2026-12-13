@@ -823,7 +823,10 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
     config.version = version.clone();
     config.motd = display_pack_name.clone();
     config.crossplay = false;
-    config.custom_env.remove("MODRINTH_MODPACK");
+    for key in ["MODRINTH_MODPACK", "MODRINTH_LOADER", "SERVER_PACK_START_SCRIPT", "SERVER_PACK_LOADER",
+        "NEOFORGE_VERSION", "FORGE_VERSION", "FABRIC_LOADER_VERSION", "QUILT_LOADER_VERSION"] {
+        config.custom_env.remove(key);
+    }
     config.custom_env.insert("SERVER_PACK_START_SCRIPT".into(), script.into());
     config.custom_env.insert("JAVA_IMAGE_TAG".into(), java_image.into());
     if detected_loader != "CUSTOM" {
