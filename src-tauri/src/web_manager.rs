@@ -736,7 +736,7 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
         server_root = top_entries[0].path();
     }
 
-    let candidates = ["startserver.sh", "run.sh", "start.sh", "ServerStart.sh", "LaunchServer.sh"];
+    let candidates = ["startserver.sh", "run.sh", "start.sh", "ServerStart.sh", "LaunchServer.sh", "startserver.bat", "run.bat"];
     let mut script = candidates.iter().find(|candidate| server_root.join(candidate).is_file()).copied();
     if script.is_none() {
         if let Ok(entries) = fs::read_dir(&server_root) {
@@ -757,6 +757,61 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
             return Err("ZIP extrait, mais aucun script serveur reconnu (startserver.sh, run.sh ou start.sh). Utilise le Server Pack officiel, pas l'archive du launcher/client.".into());
         }
     };
+    // Les Server Packs CurseForge/ATM livrent souvent uniquement des .bat.
+    // Ne jamais tenter de lancer un .bat sous Linux : convertir le manifeste NeoForge en script natif.
+    let script = if script.to_ascii_lowercase().ends_with(".bat") {
+        let batch = fs::read_to_string(server_root.join(script)).unwrap_or_default();
+        let version = batch.lines().find_map(|line| {
+            let upper = line.trim().to_ascii_uppercase();
+            if upper.starts_with("SET NEOFORGE_VERSION=") {
+                Some(line.split_once('=').map(|(_, value)| value.trim().trim_matches('"').to_string()).unwrap_or_default())
+            } else { None }
+        }).filter(|v| !v.is_empty() && v.len() <= 32 && v.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
+          .or_else(|| {
+            let mut pending = vec![server_root.to_path_buf()];
+            while let Some(dir) = pending.pop() {
+                let entries = fs::read_dir(dir).ok()?;
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_dir() { pending.push(path); continue; }
+                    let file = path.file_name()?.to_string_lossy().to_ascii_lowercase();
+                    if file.starts_with("neoforge-") && file.ends_with("-installer.jar") {
+                        return file.strip_prefix("neoforge-")?.strip_suffix("-installer.jar").map(str::to_string);
+                    }
+                }
+            }
+            None
+          });
+        if let Some(version) = version {
+            let installer = format!("neoforge-{}-installer.jar", version);
+            let linux_script = format!(r#"#!/usr/bin/env bash
+set -euo pipefail
+cd /data
+INSTALLER="{installer}"
+VERSION="{version}"
+if [ ! -f "libraries/net/neoforged/neoforge/$VERSION/unix_args.txt" ]; then
+  if [ ! -f "$INSTALLER" ]; then
+    curl -fL "https://maven.neoforged.net/releases/net/neoforged/neoforge/$VERSION/$INSTALLER" -o "$INSTALLER"
+  fi
+  java -jar "$INSTALLER" --installServer
+fi
+if [ ! -f "libraries/net/neoforged/neoforge/$VERSION/unix_args.txt" ]; then
+  echo "NeoForge installer finished but unix_args.txt is missing" >&2
+  exit 1
+fi
+exec java @user_jvm_args.txt @libraries/net/neoforged/neoforge/$VERSION/unix_args.txt nogui
+"#);
+            fs::write(server_root.join("startserver.sh"), linux_script).map_err(|e| format!("Impossible de créer le lanceur Linux NeoForge : {}", e))?;
+            #[cfg(unix)] {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(server_root.join("startserver.sh"), fs::Permissions::from_mode(0o755));
+            }
+            "startserver.sh"
+        } else {
+            let _ = fs::remove_dir_all(&stage);
+            return Err("Archive Windows détectée, mais aucun numéro NEOFORGE_VERSION ou installeur NeoForge identifiable. Impossible de générer un lanceur Linux sûr.".into());
+        }
+    } else { script };
     fs::create_dir_all(server_root.join(".modpack-imports")).map_err(|e| e.to_string())?;
 
     let config_old = engine.load_config();
