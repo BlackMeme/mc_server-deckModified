@@ -30,6 +30,7 @@ pub fn run() {
             commands::get_web_manager_info,
             commands::deploy_server,
             commands::set_server_loader,
+            commands::detect_server_loader,
             commands::start_server,
             commands::stop_server,
             commands::restart_server,
