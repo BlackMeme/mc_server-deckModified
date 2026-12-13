@@ -322,7 +322,7 @@ function activateWebSection(key){
  const root=$('overview');if(!root)return;
  const dashboard=key==='overview'||key==='playerCount';
  ['.web-nozomi-banner','h1','.sub','.grid'].forEach(selector=>{const el=root.querySelector(selector);if(el)el.hidden=!dashboard});
- root.querySelectorAll(':scope > section[id]').forEach(panel=>{panel.hidden=!dashboard&&panel.id!==key});
+ root.querySelectorAll(':scope > section[id]').forEach(panel=>{panel.hidden=!dashboard&&panel.id!==key&&!(key==='modpacks'&&panel.id==='upload')});
  if(dashboard&&key==='playerCount'){$('playerCount')?.scrollIntoView({behavior:'smooth',block:'center'})}
  else if(!dashboard){root.querySelector('#'+CSS.escape(key))?.scrollIntoView({behavior:'smooth',block:'start'})}
  else root.scrollIntoView({behavior:'smooth',block:'start'});
@@ -341,7 +341,7 @@ $('errorClose').onclick=()=>{$('errorToast').classList.add('hidden');clearTimeou
 let currentFilePath='';
 function showApp(){
  $('login').classList.add('hidden');$('app').classList.remove('hidden');
- $('loginError').textContent='';
+ $('loginError').textContent='';activateWebSection('overview');
  refresh();refreshMetrics();refreshImports();refreshBackups();refreshInstance();refreshPlayers();refreshFiles('');refreshLogs();refreshDiagnostic();refreshSftp();loadServerProperties();
  if(!refreshTimer)refreshTimer=setInterval(()=>{refresh();refreshMetrics();refreshInstance();refreshPlayers();refreshDiagnostic();refreshSftp()},10000);
  if(!logTimer)logTimer=setInterval(refreshLogs,3000);
