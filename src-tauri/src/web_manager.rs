@@ -666,6 +666,20 @@ fn detect_server_pack_loader(root: &Path, script: &str) -> String {
     "CUSTOM".into()
 }
 
+pub fn detect_active_loader(engine: &SharedPodmanEngine) -> Value {
+    let loader = detect_server_pack_loader(&engine.data_dir, "startserver.sh");
+    if loader == "CUSTOM" {
+        return serde_json::json!({"detected":false,"loader":null,"version":null,"source":"Aucun installeur ou manifeste de loader reconnu dans le dossier actif."});
+    }
+    let version = detect_server_pack_loader_version(&engine.data_dir, &loader);
+    serde_json::json!({
+        "detected":true,
+        "loader":loader,
+        "version":version,
+        "source":"Fichiers du modpack actif : installeur, manifeste ou bibliothèques."
+    })
+}
+
 fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Value, String> {
     let name = safe_upload_name(filename).filter(|n| n.to_ascii_lowercase().ends_with(".zip"))
         .ok_or("Archive ZIP de serveur invalide")?;
@@ -1856,6 +1870,9 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
             Ok(data) => ("200 OK", "application/json", data.to_string()),
             Err(error) => ("400 Bad Request", "application/json", serde_json::json!({"error":error}).to_string())
         }, Err(error) => ("500 Internal Server Error", "application/json", serde_json::json!({"error":error.to_string()}).to_string()) }
+    } else if method == "GET" && target == "/api/loader/detect" {
+        let detected = detect_active_loader(&engine);
+        ("200 OK", "application/json", detected.to_string())
     } else if method == "POST" && target == "/api/loader" {
         let parsed: Value = match serde_json::from_slice(&request_body) {
             Ok(value) => value,
