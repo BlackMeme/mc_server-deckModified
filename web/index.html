@@ -246,8 +246,10 @@ function applyWebLanguage(lang){
  const value=lang==='fr'?'fr':'en';
  document.documentElement.lang=value;
  try{localStorage.setItem('mcdeck-web-language',value)}catch(_){}
- const labels=value==='en'?{overview:'Dashboard',console:'Console',performance:'Performance',modpacks:'Modpack',worlds:'Worlds',mods:'Mods',sftpAccess:'Network & SFTP',files:'File Explorer',network:'Network & SFTP',players:'Players','server-settings':'Server Settings'}:{overview:"Vue d'ensemble",console:'Console',performance:'Performances',modpacks:'Modpack',worlds:'Mondes',mods:'Mods',sftpAccess:'Réseau & SFTP',files:'Explorateur',network:'Réseau & SFTP',players:'Joueurs','server-settings':'Paramètres serveur'};
+ const labels=value==='en'?{overview:'Dashboard',console:'Console',performance:'Performance',modpacks:'Modpack',worlds:'Worlds',mods:'Mods',sftpAccess:'Network & SFTP',files:'File Explorer',network:'Network & SFTP',playerCount:'Players','server-settings':'Server Settings'}:{overview:"Vue d'ensemble",console:'Console',performance:'Performances',modpacks:'Modpack',worlds:'Mondes',mods:'Mods',sftpAccess:'Réseau & SFTP',files:'Explorateur',network:'Réseau & SFTP',playerCount:'Joueurs','server-settings':'Paramètres serveur'};
  document.querySelectorAll('.nav[href]').forEach(a=>{const label=a.querySelector('.nav-label');const key=a.getAttribute('href').slice(1);if(label&&labels[key])label.textContent=labels[key]});
+ const groupLabels=value==='en'?['HIGHLANDER EXPRESS · CONTROL','MINECRAFT MANAGEMENT','FILES & NETWORK','CONFIGURATION']:['HIGHLANDER EXPRESS · CONTRÔLE','GESTION MINECRAFT','FICHIERS & RÉSEAU','CONFIGURATION'];
+ document.querySelectorAll('.side .group').forEach((group,index)=>{if(groupLabels[index])group.textContent=groupLabels[index]});
  const textMap=value==='en'?{
   '#overview>h1':'Dashboard','#overview>.sub':'Live status of your Minecraft server on Steam Deck.',
   '#upload>h2':'Import a modpack or server','#upload>p.muted':'Upload an archive from your computer to Steam Deck. It will be stored in the import inbox without changing the active server.',
