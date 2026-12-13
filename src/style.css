@@ -1551,9 +1551,11 @@ html[data-theme="nozomi"] .nozomi-ticket-banner{display:flex}
 
 /* Persistent Steam Deck sidebar: keep navigation visible while each section scrolls. */
 @media (min-width: 901px) {
-  .app-header { position: relative; }
+  /* backdrop-filter on the header creates a containing block for fixed descendants;
+     remove it so the rail is fixed to the viewport, not clipped to the 64px header. */
+  .app-header { position: relative; overflow: visible!important; backdrop-filter: none!important; -webkit-backdrop-filter:none!important; }
   .nav-tabs {
-    position: fixed; left: 0; top: 64px; bottom: 0; width: 208px;
+    position: fixed; left: 0; top: 64px; bottom: 0; width: 224px;
     z-index: 20; display: flex; flex-direction: column; align-items: stretch;
     justify-content: flex-start; gap: 7px; padding: 18px 12px 24px;
     overflow-y: auto; overflow-x: hidden; border-radius: 0 18px 0 0;
@@ -1727,10 +1729,13 @@ html[data-theme="nozomi"] .locomotive-panel{background-image:linear-gradient(145
 
 /* Animated Nozomi reaction toast — blend white GIF matte into the active theme. */
 .toast{display:flex;align-items:center;gap:10px;max-width:min(460px,calc(100vw - 28px));line-height:1.35;overflow:hidden}
-.toast img{width:62px;height:62px;flex:0 0 62px;object-fit:contain;mix-blend-mode:darken;background:transparent;border-radius:8px}
+.toast img{width:62px;height:62px;flex:0 0 62px;object-fit:contain;mix-blend-mode:normal;background:transparent;border-radius:8px}
 .toast span{min-width:0;overflow-wrap:anywhere}
 @media(max-width:620px){.toast img{width:50px;height:50px;flex-basis:50px}}
 
 /* Nozomi-only Highlander Express wallpaper, isolated from every other theme. */
 html[data-theme="nozomi"] body{background-image:linear-gradient(90deg,rgba(5,16,36,.94),rgba(6,20,43,.78) 58%,rgba(7,22,45,.62)),var(--nozomi-railway-wallpaper),radial-gradient(ellipse at 15% 16%,rgba(35,132,180,.2),transparent 36%),linear-gradient(145deg,#061126,#0b1d39 55%,#071329)!important;background-size:cover,min(76vw,1040px) auto,cover,cover!important;background-repeat:no-repeat!important;background-position:center,right 2% top 82px,center,center!important;background-attachment:fixed!important}
 html[data-theme="nozomi"] .deck-layout:before{opacity:.34!important;filter:blur(48px)}
+
+/* Never let the Steam Deck header become the containing block of its fixed navigation rail. */
+@media(min-width:901px){.deck-layout{overflow:hidden!important}.app-header{overflow:visible!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}.nav-tabs{left:0!important;top:64px!important;bottom:0!important;width:224px!important;max-width:224px!important;box-sizing:border-box!important;z-index:100!important;overflow-y:auto!important;overflow-x:hidden!important}.nav-tab{box-sizing:border-box!important;min-width:0!important;width:100%!important;flex:0 0 auto!important}.main-body{margin-left:232px!important;width:calc(100% - 232px)!important;max-width:calc(100% - 232px)!important}}
