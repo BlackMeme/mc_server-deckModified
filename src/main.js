@@ -706,6 +706,23 @@ elements.configForm.addEventListener("submit", async (e) => {
   }
 });
 
+const applyLoaderButton = document.getElementById("btn-apply-loader");
+if (applyLoaderButton) applyLoaderButton.addEventListener("click", async () => {
+  const selected = document.querySelector('input[name="server_type"]:checked');
+  const loader = selected?.value || "PAPER";
+  if (!confirm(`Appliquer ${loader} ? Le conteneur Minecraft sera recréé. Les fichiers ne seront pas supprimés, mais un modpack peut nécessiter une réinstallation si son loader diffère.`)) return;
+  applyLoaderButton.disabled = true;
+  try {
+    const message = await invoke("set_server_loader", { loader });
+    currentConfig.server_type = loader;
+    showToast(message, "success");
+    await refreshStatus();
+    await refreshActiveModpackInfo();
+  } catch (error) {
+    showToast(t("toast.error", { err: error }), "error");
+  } finally { applyLoaderButton.disabled = false; }
+});
+
 // Save Playit Secret Key
 elements.btnSavePlayit.addEventListener("click", async () => {
   const key = elements.cfgPlayitKey.value.trim();
