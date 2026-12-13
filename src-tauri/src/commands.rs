@@ -30,6 +30,22 @@ pub async fn deploy_server(
 }
 
 #[tauri::command]
+pub async fn set_server_loader(loader: String, state: State<'_, SharedPodmanEngine>) -> Result<String, String> {
+    let loader = loader.trim().to_uppercase();
+    if !["PAPER", "PURPUR", "SPIGOT", "VANILLA", "FABRIC", "FORGE", "NEOFORGE", "QUILT"].contains(&loader.as_str()) {
+        return Err("Loader invalide.".into());
+    }
+    let mut config = state.load_config();
+    config.server_type = loader;
+    for key in ["MODRINTH_MODPACK", "MODRINTH_LOADER", "SERVER_PACK_START_SCRIPT", "SERVER_PACK_LOADER",
+        "NEOFORGE_VERSION", "FORGE_VERSION", "FABRIC_LOADER_VERSION", "QUILT_LOADER_VERSION"] {
+        config.custom_env.remove(key);
+    }
+    config.custom_env.remove("JAVA_IMAGE_TAG");
+    state.deploy_server(config).await
+}
+
+#[tauri::command]
 pub async fn start_server(state: State<'_, SharedPodmanEngine>) -> Result<String, String> {
     state.start_pod().await
 }
