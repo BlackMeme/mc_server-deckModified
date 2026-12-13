@@ -30,6 +30,11 @@ pub async fn deploy_server(
 }
 
 #[tauri::command]
+pub fn detect_server_loader(state: State<'_, SharedPodmanEngine>) -> Value {
+    crate::web_manager::detect_active_loader(state.inner())
+}
+
+#[tauri::command]
 pub async fn set_server_loader(loader: String, state: State<'_, SharedPodmanEngine>) -> Result<String, String> {
     let loader = loader.trim().to_uppercase();
     if !["PAPER", "PURPUR", "SPIGOT", "VANILLA", "FABRIC", "FORGE", "NEOFORGE", "QUILT"].contains(&loader.as_str()) {
