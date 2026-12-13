@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import nozomiPortrait from "../assets/nozomi-character.webp";
+import nozomiRailway from "../assets/nozomi-railway.svg";
 import { initLanguage, setLanguage, getLanguage, t, applyTranslations, getNozomiVoice, setNozomiVoice } from "./i18n.js";
 
 // State Management
