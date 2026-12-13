@@ -614,6 +614,22 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
 
 
 
+fn detect_server_pack_minecraft_version(root: &Path) -> Option<String> {
+    let versions_dir = root.join("versions");
+    if let Ok(entries) = fs::read_dir(&versions_dir) {
+        let mut candidates = entries.flatten().filter(|entry| entry.path().is_dir())
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .filter(|name| {
+                let parts: Vec<_> = name.split('.').collect();
+                parts.len() >= 2 && parts.len() <= 4 && parts.first() == Some(&"1")
+                    && parts.iter().all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+            }).collect::<Vec<_>>();
+        candidates.sort();
+        if let Some(version) = candidates.into_iter().next() { return Some(version); }
+    }
+    None
+}
+
 fn detect_server_pack_loader(root: &Path, script: &str) -> String {
     let script_text = fs::read_to_string(root.join(script)).unwrap_or_default().to_ascii_lowercase();
     let mut pending = vec![root.to_path_buf()];
@@ -746,7 +762,9 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
     let config_old = engine.load_config();
     let filename_upper = name.to_ascii_uppercase();
     let is_atm10_aero = filename_upper.contains("ATM10AERO") || filename_upper.contains("ATM10-AERO");
-    let version = if is_atm10_aero { "1.21.1".to_string() } else { config_old.version.clone() };
+    let version = detect_server_pack_minecraft_version(&server_root)
+        .or_else(|| if is_atm10_aero { Some("1.21.1".to_string()) } else { None })
+        .unwrap_or_else(|| config_old.version.clone());
     let java_image = java_image_for_minecraft(&version);
     let detected_loader = detect_server_pack_loader(&server_root, script);
     let loader_name = match detected_loader.as_str() {
