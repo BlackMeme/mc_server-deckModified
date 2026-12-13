@@ -324,8 +324,13 @@ async function refreshLogs() {
 }
 
 function renderLogs(rawLogs) {
+  const terminal = elements.terminalBody;
+  const wasNearBottom = terminal.scrollHeight <= terminal.clientHeight + 48
+    || terminal.scrollHeight - terminal.scrollTop - terminal.clientHeight <= 48;
+  const shouldFollow = Boolean(elements.chkAutoscroll?.checked && wasNearBottom);
+  const previousScrollTop = terminal.scrollTop;
   const lines = rawLogs.split("\n");
-  elements.terminalBody.innerHTML = "";
+  terminal.innerHTML = "";
   
   lines.forEach(line => {
     if (!line.trim()) return;
@@ -337,24 +342,28 @@ function renderLogs(rawLogs) {
       div.style.color = "var(--status-red)";
     }
     div.textContent = line;
-    elements.terminalBody.appendChild(div);
+    terminal.appendChild(div);
   });
 
-  if (elements.chkAutoscroll.checked) {
-    elements.terminalBody.scrollTop = elements.terminalBody.scrollHeight;
-  }
+  if (shouldFollow) terminal.scrollTop = terminal.scrollHeight;
+  else terminal.scrollTop = previousScrollTop;
 }
 
 async function sendRcon(cmd) {
   if (!cmd || !cmd.trim()) return;
   const command = cmd.trim();
   
+  // Keep the reader's current position unless auto-follow is enabled and already at the bottom.
+  const terminal = elements.terminalBody;
+  const shouldFollow = Boolean(elements.chkAutoscroll?.checked
+    && (terminal.scrollHeight <= terminal.clientHeight + 48
+      || terminal.scrollHeight - terminal.scrollTop - terminal.clientHeight <= 48));
   // Add to local terminal immediately
   const div = document.createElement("div");
   div.className = "log-line cmd-sent";
   div.textContent = `> ${command}`;
   elements.terminalBody.appendChild(div);
-  elements.terminalBody.scrollTop = elements.terminalBody.scrollHeight;
+  if (shouldFollow) terminal.scrollTop = terminal.scrollHeight;
   
   try {
     const res = await invoke("send_rcon", { command });
@@ -364,7 +373,7 @@ async function sendRcon(cmd) {
       respDiv.style.color = "var(--accent-cyan)";
       respDiv.textContent = res.trim();
       elements.terminalBody.appendChild(respDiv);
-      elements.terminalBody.scrollTop = elements.terminalBody.scrollHeight;
+      if (shouldFollow) terminal.scrollTop = terminal.scrollHeight;
     }
   } catch (err) {
     showToast(t("toast.rcon_error", { err }), "error");
