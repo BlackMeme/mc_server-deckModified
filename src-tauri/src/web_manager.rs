@@ -614,6 +614,42 @@ async fn install_mrpack(engine: &SharedPodmanEngine, filename: &str) -> Result<V
 
 
 
+fn detect_server_pack_loader(root: &Path, script: &str) -> String {
+    let script_text = fs::read_to_string(root.join(script)).unwrap_or_default().to_ascii_lowercase();
+    let mut pending = vec![root.to_path_buf()];
+    let mut visited = 0usize;
+    let mut found = String::new();
+    while let Some(dir) = pending.pop() {
+        if visited >= 12000 { break; }
+        let entries = match fs::read_dir(&dir) { Ok(v) => v, Err(_) => continue };
+        for entry in entries.flatten() {
+            visited += 1;
+            let path = entry.path();
+            let lower = path.to_string_lossy().to_ascii_lowercase();
+            if path.is_dir() {
+                if visited < 12000 { pending.push(path); }
+                continue;
+            }
+            if lower.contains("/net/neoforged/neoforge/") || lower.contains("/net/neoforged/forge/") {
+                return "NEOFORGE".into();
+            }
+            if lower.contains("/net/minecraftforge/forge/") { found = "FORGE".into(); }
+            if lower.contains("/net/fabricmc/fabric-loader/") || lower.ends_with("/fabric-server-launch.jar") {
+                if found.is_empty() { found = "FABRIC".into(); }
+            }
+            if lower.contains("/org/quiltmc/quilt-loader/") {
+                if found.is_empty() { found = "QUILT".into(); }
+            }
+        }
+    }
+    if !found.is_empty() { return found; }
+    if script_text.contains("neoforge") || script_text.contains("net/neoforged") { return "NEOFORGE".into(); }
+    if script_text.contains("minecraftforge") || script_text.contains("forge-") { return "FORGE".into(); }
+    if script_text.contains("fabric-loader") || script_text.contains("fabric-server-launch") { return "FABRIC".into(); }
+    if script_text.contains("quilt-loader") { return "QUILT".into(); }
+    "CUSTOM".into()
+}
+
 fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Value, String> {
     let name = safe_upload_name(filename).filter(|n| n.to_ascii_lowercase().ends_with(".zip"))
         .ok_or("Archive ZIP de serveur invalide")?;
@@ -712,7 +748,14 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
     let is_atm10_aero = filename_upper.contains("ATM10AERO") || filename_upper.contains("ATM10-AERO");
     let version = if is_atm10_aero { "1.21.1".to_string() } else { config_old.version.clone() };
     let java_image = java_image_for_minecraft(&version);
-    let loader_name = if is_atm10_aero { "NeoForge" } else { "Archive serveur" };
+    let detected_loader = detect_server_pack_loader(&server_root, script);
+    let loader_name = match detected_loader.as_str() {
+        "NEOFORGE" => "NeoForge",
+        "FORGE" => "Forge",
+        "FABRIC" => "Fabric",
+        "QUILT" => "Quilt",
+        _ => "Loader fourni par l'archive",
+    };
     let display_pack_name = if is_atm10_aero {
         "All The Mods 10 Aeronautics".to_string()
     } else {
@@ -758,15 +801,15 @@ fn install_server_zip(engine: &SharedPodmanEngine, filename: &str) -> Result<Val
 
     set_install_progress(engine, "configuration", 94, "Configuration du conteneur, du loader et de Java…", false, false);
     let mut config = config_old.clone();
-    config.server_type = "CUSTOM".into();
+    config.server_type = detected_loader.clone();
     config.version = version.clone();
     config.motd = display_pack_name.clone();
     config.crossplay = false;
     config.custom_env.remove("MODRINTH_MODPACK");
     config.custom_env.insert("SERVER_PACK_START_SCRIPT".into(), script.into());
     config.custom_env.insert("JAVA_IMAGE_TAG".into(), java_image.into());
-    if is_atm10_aero {
-        config.custom_env.insert("SERVER_PACK_LOADER".into(), "NeoForge".into());
+    if detected_loader != "CUSTOM" {
+        config.custom_env.insert("SERVER_PACK_LOADER".into(), loader_name.into());
     }
     if let Err(error) = runtime.block_on(engine.deploy_server(config)) {
         let _ = runtime.block_on(engine.stop_pod());
