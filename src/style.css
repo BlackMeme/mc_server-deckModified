@@ -1739,3 +1739,5 @@ html[data-theme="nozomi"] .deck-layout:before{opacity:.34!important;filter:blur(
 
 /* Never let the Steam Deck header become the containing block of its fixed navigation rail. */
 @media(min-width:901px){.deck-layout{overflow:hidden!important}.app-header{overflow:visible!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}.nav-tabs{left:0!important;top:64px!important;bottom:0!important;width:224px!important;max-width:224px!important;box-sizing:border-box!important;z-index:100!important;overflow-y:auto!important;overflow-x:hidden!important}.nav-tab{box-sizing:border-box!important;min-width:0!important;width:100%!important;flex:0 0 auto!important}.main-body{margin-left:232px!important;width:calc(100% - 232px)!important;max-width:calc(100% - 232px)!important}}
+
+.loader-apply-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;padding:12px;border:1px solid var(--border-color);border-radius:12px;background:rgba(22,52,80,.22)}.loader-apply-row .helper-text{margin:0;max-width:520px}
