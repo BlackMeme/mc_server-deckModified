@@ -793,7 +793,7 @@ if [ ! -f "libraries/net/neoforged/neoforge/$VERSION/unix_args.txt" ]; then
   if [ ! -f "$INSTALLER" ]; then
     curl -fL "https://maven.neoforged.net/releases/net/neoforged/neoforge/$VERSION/$INSTALLER" -o "$INSTALLER"
   fi
-  java -jar "$INSTALLER" --installServer
+  java -jar "$INSTALLER" -installServer
 fi
 if [ ! -f "libraries/net/neoforged/neoforge/$VERSION/unix_args.txt" ]; then
   echo "NeoForge installer finished but unix_args.txt is missing" >&2
