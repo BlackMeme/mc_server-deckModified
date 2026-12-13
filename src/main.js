@@ -3,6 +3,8 @@ import nozomiPortrait from "../assets/nozomi-character.webp";
 import nozomiRailway from "../assets/nozomi-railway.svg";
 import { initLanguage, setLanguage, getLanguage, t, applyTranslations, getNozomiVoice, setNozomiVoice } from "./i18n.js";
 
+document.documentElement.style.setProperty("--nozomi-railway-wallpaper", `url("${nozomiRailway}")`);
+
 // State Management
 let currentConfig = {
   version: "1.21.4",
