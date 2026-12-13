@@ -574,6 +574,17 @@ async function loadConfigData() {
     const cfg = await invoke("load_config");
     currentConfig = { ...currentConfig, ...cfg };
     populateConfigForm();
+    try {
+      const detected = await invoke("detect_server_loader");
+      if (detected.detected && detected.loader && detected.loader !== String(currentConfig.server_type || "").toUpperCase()) {
+        const radio = document.querySelector(`input[name="server_type"][value="${detected.loader}"]`);
+        if (radio) {
+          radio.checked = true;
+          document.querySelectorAll(".type-card").forEach(card => card.classList.toggle("active", card.contains(radio)));
+        }
+        showToast(`Loader mismatch: config ${currentConfig.server_type}, files indicate ${detected.loader}${detected.version ? " " + detected.version : ""}. Review and apply the detected loader in Settings.`, "info");
+      }
+    } catch (detectError) { console.warn("Modloader auto-detection unavailable:", detectError); }
   } catch (err) {
     console.error("Error loading config:", err);
   }
