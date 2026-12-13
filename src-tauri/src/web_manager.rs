@@ -1552,7 +1552,8 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         }
     }
     let mut request_body = Vec::new();
-    let body_limit = if method == "POST" && target == "/api/command" { Some(4096u64) }
+    let body_limit = if method == "POST" && target == "/api/loader" { Some(4096u64) }
+        else if method == "POST" && target == "/api/command" { Some(4096u64) }
         else if method == "POST" && target == "/api/server-properties" { Some(16 * 1024u64) }
         else if method == "POST" && target == "/api/world-import" { Some(16 * 1024u64) }
         else if method == "PUT" && target == "/api/server-icon" { Some(256 * 1024u64) }
@@ -1849,6 +1850,31 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
             Ok(data) => ("200 OK", "application/json", data.to_string()),
             Err(error) => ("400 Bad Request", "application/json", serde_json::json!({"error":error}).to_string())
         }, Err(error) => ("500 Internal Server Error", "application/json", serde_json::json!({"error":error.to_string()}).to_string()) }
+    } else if method == "POST" && target == "/api/loader" {
+        let parsed: Value = match serde_json::from_slice(&request_body) {
+            Ok(value) => value,
+            Err(error) => return response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":format!("JSON invalide : {}", error)}).to_string()),
+        };
+        let loader = parsed.get("loader").and_then(Value::as_str).unwrap_or("").trim().to_uppercase();
+        if !["PAPER", "PURPUR", "SPIGOT", "VANILLA", "FABRIC", "FORGE", "NEOFORGE", "QUILT"].contains(&loader.as_str()) {
+            ("400 Bad Request", "application/json", serde_json::json!({"error":"Loader invalide."}).to_string())
+        } else {
+            let mut config = engine.load_config();
+            config.server_type = loader.clone();
+            for key in ["MODRINTH_MODPACK", "MODRINTH_LOADER", "SERVER_PACK_START_SCRIPT", "SERVER_PACK_LOADER",
+                "NEOFORGE_VERSION", "FORGE_VERSION", "FABRIC_LOADER_VERSION", "QUILT_LOADER_VERSION"] {
+                config.custom_env.remove(key);
+            }
+            config.custom_env.remove("JAVA_IMAGE_TAG");
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+            match runtime {
+                Ok(rt) => match rt.block_on(engine.deploy_server(config)) {
+                    Ok(message) => ("200 OK", "application/json", serde_json::json!({"ok":true,"loader":loader,"message":message,"note":"Le loader sélectionné est appliqué. Si les fichiers d'un ancien modpack sont incompatibles, réimporte son Server Pack."}).to_string()),
+                    Err(error) => ("500 Internal Server Error", "application/json", serde_json::json!({"error":error}).to_string())
+                },
+                Err(error) => ("500 Internal Server Error", "application/json", serde_json::json!({"error":error.to_string()}).to_string())
+            }
+        }
     } else if method == "GET" && target.starts_with("/api/instance") {
         let modpack = active_modpack_info(&engine);
         let config = engine.load_config();
