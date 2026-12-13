@@ -1720,9 +1720,10 @@ html[data-theme="nozomi"] .locomotive-panel{background-image:linear-gradient(145
 .rail-gauge{flex:0 0 auto!important;margin-top:3px!important}
 
 /* Place the server controls immediately after the console on the dashboard. */
-#tab-dashboard{display:flex;flex-direction:column}
+.tab-content#tab-dashboard.active{display:flex;flex-direction:column}
 #tab-dashboard>.controls-bar{order:2}
 #tab-dashboard>.terminal-container{order:1}
+.app-header .nav-tab svg{flex:0 0 24px!important;width:24px!important;height:24px!important;max-width:24px!important}
 
 /* Animated Nozomi reaction toast — blend white GIF matte into the active theme. */
 .toast{display:flex;align-items:center;gap:10px;max-width:min(460px,calc(100vw - 28px));line-height:1.35;overflow:hidden}
