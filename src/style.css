@@ -1723,3 +1723,9 @@ html[data-theme="nozomi"] .locomotive-panel{background-image:linear-gradient(145
 #tab-dashboard{display:flex;flex-direction:column}
 #tab-dashboard>.controls-bar{order:2}
 #tab-dashboard>.terminal-container{order:1}
+
+/* Animated Nozomi reaction toast — blend white GIF matte into the active theme. */
+.toast{display:flex;align-items:center;gap:10px;max-width:min(460px,calc(100vw - 28px));line-height:1.35;overflow:hidden}
+.toast img{width:62px;height:62px;flex:0 0 62px;object-fit:contain;mix-blend-mode:darken;background:transparent;border-radius:8px}
+.toast span{min-width:0;overflow-wrap:anywhere}
+@media(max-width:620px){.toast img{width:50px;height:50px;flex-basis:50px}}
