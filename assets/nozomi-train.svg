@@ -1,24 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 220 112" fill="none">
-<defs>
- <linearGradient id="body" x1="20" y1="20" x2="200" y2="100" gradientUnits="userSpaceOnUse"><stop stop-color="#327fc0"/><stop offset=".48" stop-color="#12376c"/><stop offset="1" stop-color="#061b3d"/></linearGradient>
- <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff0b7"/><stop offset=".5" stop-color="#d7b86f"/><stop offset="1" stop-color="#8f713d"/></linearGradient>
- <filter id="glow"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
- <clipPath id="nozomiCab"><circle cx="92" cy="33" r="25"/></clipPath>
-</defs>
-<g opacity=".65" stroke="#77dce8" stroke-width="2"><path d="M8 96H213M22 104H203"/></g>
-<g stroke="url(#gold)" stroke-width="2"><path d="M14 88H206" stroke-linecap="round"/><path d="M28 94H194"/></g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 112" fill="none">
+<defs><linearGradient id="body" x1="20" y1="20" x2="200" y2="100" gradientUnits="userSpaceOnUse"><stop stop-color="#327fc0"/><stop offset=".48" stop-color="#12376c"/><stop offset="1" stop-color="#061b3d"/></linearGradient><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff0b7"/><stop offset=".5" stop-color="#d7b86f"/><stop offset="1" stop-color="#8f713d"/></linearGradient><filter id="glow"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><clipPath id="nozomiCab"><circle cx="92" cy="33" r="25"/></clipPath></defs>
+<g opacity=".65" stroke="#77dce8" stroke-width="2"><path d="M8 96H213M22 104H203"/></g><path d="M14 88H206" stroke="url(#gold)" stroke-width="2" stroke-linecap="round"/>
 <g filter="url(#glow)" fill="#9cf4e4" opacity=".8"><path d="M47 24c-10-12 1-20 12-15 9-10 23-5 20 7 11 1 11 12-1 14H54Z"/><path d="M120 18c-9-10 1-16 10-11 7-8 17-3 15 6 9 2 9 10-1 12h-17Z" opacity=".5"/></g>
-<path d="M21 53h29l8-21h72l17 21h41c13 0 22 9 22 21v8H18V64c0-6 1-11 3-11Z" fill="url(#body)" stroke="url(#gold)" stroke-width="3"/>
-<path d="M55 32h72l12 22H48l7-22Z" fill="#0b244b" stroke="url(#gold)" stroke-width="2"/>
-<path d="M61 37h26v16H55l6-16Z" fill="#7bd7e8" fill-opacity=".26" stroke="#8fe7e7"/>
-<path d="M95 37h27l9 16H95V37Z" fill="#7bd7e8" fill-opacity=".2" stroke="#8fe7e7"/>
-<path d="M147 57h35v19h-35z" fill="#102c58" stroke="url(#gold)" stroke-width="2"/>
-<path d="M154 62h21" stroke="#c7f36a" stroke-width="2" filter="url(#glow)"/>
-<path d="M18 72h183" stroke="#72dce3" stroke-width="3"/><path d="M20 78h178" stroke="url(#gold)" stroke-width="2"/>
-<circle cx="55" cy="86" r="12" fill="#071a3a" stroke="url(#gold)" stroke-width="3"/><circle cx="55" cy="86" r="4" fill="#69d9e3"/>
-<circle cx="158" cy="86" r="12" fill="#071a3a" stroke="url(#gold)" stroke-width="3"/><circle cx="158" cy="86" r="4" fill="#69d9e3"/>
-<circle cx="92" cy="33" r="27" fill="#09244b" stroke="url(#gold)" stroke-width="2.5"/>
-<image href="/assets/nozomi-portrait.webp" x="66" y="7" width="52" height="52" preserveAspectRatio="xMidYMid slice" clip-path="url(#nozomiCab)"/>
-<path d="M82 61h21" stroke="#c7f36a" stroke-width="2.5" stroke-linecap="round" filter="url(#glow)"/>
-<g fill="#c7f36a" filter="url(#glow)"><path d="m187 13 3 8 8 3-8 3-3 8-3-8-8-3 8-3 3-8Z"/><circle cx="25" cy="18" r="2.5"/></g>
-</svg>
+<path d="M21 53h29l8-21h72l17 21h41c13 0 22 9 22 21v8H18V64c0-6 1-11 3-11Z" fill="url(#body)" stroke="url(#gold)" stroke-width="3"/><path d="M55 32h72l12 22H48l7-22Z" fill="#0b244b" stroke="url(#gold)" stroke-width="2"/><path d="M61 37h26v16H55l6-16Z" fill="#7bd7e8" fill-opacity=".26" stroke="#8fe7e7"/><path d="M95 37h27l9 16H95V37Z" fill="#7bd7e8" fill-opacity=".2" stroke="#8fe7e7"/>
+<path d="M147 57h35v19h-35z" fill="#102c58" stroke="url(#gold)" stroke-width="2"/><path d="M154 62h21" stroke="#c7f36a" stroke-width="2" filter="url(#glow)"/><path d="M18 72h183" stroke="#72dce3" stroke-width="3"/><path d="M20 78h178" stroke="url(#gold)" stroke-width="2"/>
+<circle cx="55" cy="86" r="12" fill="#071a3a" stroke="url(#gold)" stroke-width="3"/><circle cx="55" cy="86" r="4" fill="#69d9e3"/><circle cx="158" cy="86" r="12" fill="#071a3a" stroke="url(#gold)" stroke-width="3"/><circle cx="158" cy="86" r="4" fill="#69d9e3"/>
+<circle cx="92" cy="33" r="27" fill="#09244b" stroke="url(#gold)" stroke-width="2.5"/><image href="/assets/nozomi-portrait.webp" x="66" y="7" width="52" height="52" preserveAspectRatio="xMidYMid slice" clip-path="url(#nozomiCab)"/><path d="M82 61h21" stroke="#c7f36a" stroke-width="2.5" stroke-linecap="round" filter="url(#glow)"/>
+<g fill="#c7f36a" filter="url(#glow)"><path d="m187 13 3 8 8 3-8 3-3 8-3-8-8-3 8-3 3-8Z"/><circle cx="25" cy="18" r="2.5"/></g></svg>
