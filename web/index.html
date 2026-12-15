@@ -396,6 +396,43 @@ html[data-theme="nozomi"] .card:after{content:"✧  ✦";letter-spacing:5px;colo
 ::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,#c7f5d9,#55c6d6 65%,#f0d99b)}
 /* Compact selector chips: never stretch to the full toolbar width. */
 #themeSelect,#webLanguage{width:auto!important;flex:0 1 auto!important;min-height:32px;font-size:11px;padding:5px 9px}
+
+/* Readable navigation: the former font-size:0 mobile icon trick was hiding label text. */
+.nav{font-size:12px!important;letter-spacing:normal!important}
+.nav-label{font-size:12px!important;font-weight:650;letter-spacing:normal!important;display:block!important;flex:1 1 auto!important;white-space:normal!important;word-break:normal!important;overflow-wrap:break-word!important;line-height:1.25!important}
+.nav-icon{font-size:16px!important;flex:0 0 24px!important}
+.side .nav:first-letter{font-size:inherit!important}
+/* Keep quick actions compact and side-by-side; wrap only when the available width runs out. */
+.actions,.loader-control-row,#quickCommands{flex-direction:row!important;flex-wrap:wrap!important;align-items:center!important;justify-content:flex-start!important;overflow:visible!important}
+.actions .btn,.loader-control-row .btn,#quickCommands .btn{width:auto!important;flex:0 1 auto!important;min-width:0!important;min-height:32px!important;padding:7px 11px!important;font-size:12px!important;white-space:normal!important;overflow-wrap:break-word!important;word-break:normal!important}
+#quickCommands{display:flex!important;gap:7px!important}
+#quickCommands .btn{padding:7px 10px!important}
+#themeSelect,#webLanguage{width:auto!important;max-width:170px!important;min-width:0!important;flex:0 1 auto!important;padding:5px 9px!important;font-size:11px!important}
+.top-actions .btn.small{width:auto!important;min-width:0!important;max-width:170px!important;padding:6px 9px!important;font-size:11px!important}
+.pack-bubbles{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))!important;gap:10px!important;overflow:visible!important}
+.pack-bubble{width:auto!important;min-height:145px!important;padding:11px!important}
+.pack-bubble .btn{width:auto!important;max-width:100%!important;min-height:32px!important;padding:7px 10px!important;font-size:11px!important}
+@media(max-width:680px){
+ .side{display:flex!important;flex-direction:column!important;align-items:stretch!important;overflow-y:auto!important;overflow-x:hidden!important;max-height:42vh!important}
+ .side .nav{width:100%!important;flex:0 0 auto!important;white-space:normal!important}
+ .nav-label{font-size:12px!important}
+ .actions .btn,.loader-control-row .btn,#quickCommands .btn{width:auto!important;flex:0 1 auto!important}
+}
+@media(max-width:420px){.pack-bubbles{grid-template-columns:1fr!important}}
+/* Nozomi is the loading companion; the old animated reaction GIF remains used for start/error. */
+#startupToast>img,.loader-card>img,.error-toast>img{content:url("https://i.pinimg.com/originals/06/ab/be/06abbe5eddb3924962bd9f5bb754575d.gif");object-fit:contain!important;background:transparent!important;mix-blend-mode:normal!important}
+#startupToast>img{width:86px;height:86px;animation:nozomi-bob 1s ease-in-out infinite}
+.loader-card>img{width:150px;height:150px;animation:nozomi-bob 1s ease-in-out infinite}
+.error-toast>img{width:76px;height:76px;object-fit:contain!important}
+.error-toast,.startup-toast,.loader-card{background-color:rgba(7,22,43,.96)}
+/* Replace the Pahya wink emoji with Nozomi's actual character portrait. */
+#pahyaWink{display:inline-flex;align-items:center;gap:4px;font-size:0!important;width:31px;height:28px;position:relative}
+#pahyaWink:before{content:"";display:block;width:28px;height:28px;background:url('/assets/nozomi-portrait.webp') center 18%/contain no-repeat;filter:drop-shadow(0 0 6px rgba(139,235,208,.65));animation:nozomiWinkPop .22s ease-out}
+#pahyaWink:after{content:"✦";font-size:12px;color:#c7f36a;text-shadow:0 0 9px #c7f36a}
+@keyframes nozomiWinkPop{0%{transform:scale(.55) rotate(-8deg);opacity:.2}100%{transform:scale(1) rotate(0);opacity:1}}
+/* A true steam locomotive silhouette: chimney, boiler, spoked drivers, coupling rods and tender. */
+.upload-progress i:after{background-image:url('/assets/nozomi-train.svg')!important;width:88px;height:58px;right:-43px;top:-51px;animation:nozomiSteamRide .72s ease-in-out infinite alternate!important}
+@keyframes nozomiSteamRide{from{transform:translateY(1px)}to{transform:translateY(-3px)}}
 </style></head><body>
 <div id="login" class="card login"><h1>MC Server Deck</h1><p class="sub">Connexion au gestionnaire local</p><label class="label" for="token">Jeton d'accès</label><input id="token" class="input" type="password" placeholder="Colle le jeton fourni par l'application"><button id="connect" class="btn primary">Se connecter</button><p id="loginError" class="notice"></p></div>
 <div id="app" class="layout hidden"><aside class="side"><div class="brand">MC <span>SERVER DECK</span><div class="web-nozomi-mark">✦ HIGHLANDER EXPRESS · NOZOMI</div><img class="web-nozomi-portrait" src="/assets/nozomi-portrait.webp" alt="Nozomi" loading="lazy"></div><div class="group">HIGHLANDER EXPRESS · CONTRÔLE</div><a class="nav active" href="#overview"><span class="nav-icon">▦</span><span class="nav-label">Vue d'ensemble</span></a><a class="nav" href="#console"><span class="nav-icon">▤</span><span class="nav-label">Console</span></a><a class="nav" href="#performance"><span class="nav-icon">◉</span><span class="nav-label">Performance</span></a><a class="nav" href="#playerCount"><span class="nav-icon">♟</span><span class="nav-label">Players</span></a><div class="group">MINECRAFT MANAGEMENT</div><a class="nav" href="#modpacks"><span class="nav-icon">▣</span><span class="nav-label">Modpack</span></a><a class="nav" href="#worlds"><span class="nav-icon">◇</span><span class="nav-label">Mondes</span></a><a class="nav" href="#mods"><span class="nav-icon">✧</span><span class="nav-label">Mods</span></a><div class="group">FICHIERS & RÉSEAU</div><a class="nav" href="#sftpAccess"><span class="nav-icon">⇄</span><span class="nav-label">SFTP / Accès</span></a><a class="nav" href="#files"><span class="nav-icon">▤</span><span class="nav-label">Explorateur</span></a><a class="nav" href="#sftpAccess"><span class="nav-icon">◎</span><span class="nav-label">Réseau &amp; SFTP</span></a><div class="group">CONFIGURATION</div><a class="nav" href="#server-settings"><span class="nav-icon">⚙</span><span class="nav-label">Paramètres serveur</span></a></aside>
