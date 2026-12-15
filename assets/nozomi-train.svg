@@ -1,9 +1,48 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 112" fill="none">
-<defs><linearGradient id="body" x1="20" y1="20" x2="200" y2="100" gradientUnits="userSpaceOnUse"><stop stop-color="#327fc0"/><stop offset=".48" stop-color="#12376c"/><stop offset="1" stop-color="#061b3d"/></linearGradient><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff0b7"/><stop offset=".5" stop-color="#d7b86f"/><stop offset="1" stop-color="#8f713d"/></linearGradient><filter id="glow"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><clipPath id="nozomiCab"><circle cx="92" cy="33" r="25"/></clipPath></defs>
-<g opacity=".65" stroke="#77dce8" stroke-width="2"><path d="M8 96H213M22 104H203"/></g><path d="M14 88H206" stroke="url(#gold)" stroke-width="2" stroke-linecap="round"/>
-<g filter="url(#glow)" fill="#9cf4e4" opacity=".8"><path d="M47 24c-10-12 1-20 12-15 9-10 23-5 20 7 11 1 11 12-1 14H54Z"/><path d="M120 18c-9-10 1-16 10-11 7-8 17-3 15 6 9 2 9 10-1 12h-17Z" opacity=".5"/></g>
-<path d="M21 53h29l8-21h72l17 21h41c13 0 22 9 22 21v8H18V64c0-6 1-11 3-11Z" fill="url(#body)" stroke="url(#gold)" stroke-width="3"/><path d="M55 32h72l12 22H48l7-22Z" fill="#0b244b" stroke="url(#gold)" stroke-width="2"/><path d="M61 37h26v16H55l6-16Z" fill="#7bd7e8" fill-opacity=".26" stroke="#8fe7e7"/><path d="M95 37h27l9 16H95V37Z" fill="#7bd7e8" fill-opacity=".2" stroke="#8fe7e7"/>
-<path d="M147 57h35v19h-35z" fill="#102c58" stroke="url(#gold)" stroke-width="2"/><path d="M154 62h21" stroke="#c7f36a" stroke-width="2" filter="url(#glow)"/><path d="M18 72h183" stroke="#72dce3" stroke-width="3"/><path d="M20 78h178" stroke="url(#gold)" stroke-width="2"/>
-<circle cx="55" cy="86" r="12" fill="#071a3a" stroke="url(#gold)" stroke-width="3"/><circle cx="55" cy="86" r="4" fill="#69d9e3"/><circle cx="158" cy="86" r="12" fill="#071a3a" stroke="url(#gold)" stroke-width="3"/><circle cx="158" cy="86" r="4" fill="#69d9e3"/>
-<circle cx="92" cy="33" r="27" fill="#09244b" stroke="url(#gold)" stroke-width="2.5"/><image href="/assets/nozomi-portrait.webp" x="66" y="7" width="52" height="52" preserveAspectRatio="xMidYMid slice" clip-path="url(#nozomiCab)"/><path d="M82 61h21" stroke="#c7f36a" stroke-width="2.5" stroke-linecap="round" filter="url(#glow)"/>
-<g fill="#c7f36a" filter="url(#glow)"><path d="m187 13 3 8 8 3-8 3-3 8-3-8-8-3 8-3 3-8Z"/><circle cx="25" cy="18" r="2.5"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 180" fill="none">
+<defs>
+ <linearGradient id="navy" x1="20" y1="20" x2="300" y2="160" gradientUnits="userSpaceOnUse"><stop stop-color="#285b99"/><stop offset=".48" stop-color="#102f60"/><stop offset="1" stop-color="#071a39"/></linearGradient>
+ <linearGradient id="brass" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff0bd"/><stop offset=".45" stop-color="#d8b66d"/><stop offset="1" stop-color="#8d6935"/></linearGradient>
+ <filter id="steamGlow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+ <clipPath id="cab"><rect x="163" y="25" width="57" height="55" rx="8"/></clipPath>
+</defs>
+<!-- steam plume -->
+<g fill="#c8f5f0" opacity=".8" filter="url(#steamGlow)"><path d="M75 26c-16-18 3-31 17-21 12-17 33-7 27 9 18 2 17 20-2 23H89Z"/><path d="M128 19c-10-12 3-22 13-14 9-11 24-4 19 8 13 3 12 16-2 18h-22Z" opacity=".68"/><path d="M48 44c-9-10 2-18 10-11 7-9 19-3 15 7 11 2 9 12-2 14H56Z" opacity=".52"/></g>
+<!-- rails -->
+<path d="M8 153H351M14 164H345" stroke="#d7bd7a" stroke-width="3" stroke-linecap="round"/>
+<path d="M25 151v14m28-14v14m28-14v14m28-14v14m28-14v14m28-14v14m28-14v14m28-14v14m28-14v14m28-14v14m28-14v14m28-14v14" stroke="#a9b8c8" stroke-width="3"/>
+<!-- locomotive cowcatcher and boiler -->
+<path d="M22 116h32l14-17h115l21 13h20v26H18v-10Z" fill="url(#navy)" stroke="url(#brass)" stroke-width="3"/>
+<path d="M52 76c0-15 12-27 27-27h95c15 0 26 12 26 27v39H52Z" fill="url(#navy)" stroke="url(#brass)" stroke-width="4"/>
+<path d="M68 76h111" stroke="#6fcbd5" stroke-width="2" opacity=".75"/>
+<path d="M76 49V23h18l7 26M82 23V12h9v11" fill="#102d5a" stroke="url(#brass)" stroke-width="3"/>
+<path d="M123 49V31h17v18" fill="#163a6e" stroke="url(#brass)" stroke-width="3"/>
+<path d="M155 49V28h16v21" fill="#163a6e" stroke="url(#brass)" stroke-width="3"/>
+<!-- front smokebox -->
+<path d="M20 86c0-16 13-29 29-29h14v63H20Z" fill="#0b244b" stroke="url(#brass)" stroke-width="4"/>
+<circle cx="47" cy="89" r="19" fill="#102f60" stroke="url(#brass)" stroke-width="3"/>
+<path d="M47 75v28m-14-14h28m-24-10 20 20m0-20-20 20" stroke="#d9bd7a" stroke-width="2"/>
+<path d="M18 121 4 141h45l-8-20" fill="#112d55" stroke="url(#brass)" stroke-width="3"/>
+<!-- cab -->
+<path d="M166 23h62v91h-62Z" fill="#0a2145" stroke="url(#brass)" stroke-width="4"/>
+<path d="M176 34h42v40h-42Z" fill="#1c4d7b" stroke="#7ed9df" stroke-width="2"/>
+<image href="/assets/nozomi-portrait.webp" x="174" y="22" width="48" height="58" preserveAspectRatio="xMidYMid slice" clip-path="url(#cab)"/>
+<path d="M170 82h54v10h-54" fill="#0b1c3b" stroke="url(#brass)" stroke-width="2"/>
+<!-- boiler bands and gold crest -->
+<path d="M73 55v57m12-61v64m81-61v62" stroke="#d9b96f" stroke-width="3" opacity=".9"/>
+<circle cx="121" cy="83" r="12" stroke="#f0d99c" stroke-width="2"/><path d="m121 68 4 11 11 4-11 4-4 11-4-11-11-4 11-4Z" fill="#c7f36a" stroke="#e9d39a" stroke-width="1.5"/>
+<!-- tender -->
+<path d="M231 91h83c12 0 21 9 21 21v24H231Z" fill="url(#navy)" stroke="url(#brass)" stroke-width="3"/>
+<path d="M246 101h65v20h-65Z" fill="#143a6d" stroke="#75d9df" stroke-width="1.5"/>
+<path d="M256 110h44" stroke="#d7bd7a" stroke-width="2"/>
+<circle cx="279" cy="110" r="6" stroke="#c7f36a" stroke-width="1.5"/>
+<!-- big spoked driving wheels -->
+<g stroke="url(#brass)" stroke-width="4" fill="#071a39"><circle cx="87" cy="133" r="20"/><circle cx="87" cy="133" r="5"/><circle cx="139" cy="133" r="20"/><circle cx="139" cy="133" r="5"/><circle cx="191" cy="133" r="17"/><circle cx="191" cy="133" r="4"/></g>
+<g stroke="#86dce0" stroke-width="2"><path d="M87 113v40m-20-20h40m-34-14 28 28m0-28-28 28M139 113v40m-20-20h40m-34-14 28 28m0-28-28 28"/></g>
+<path d="M87 133h52l52-1" stroke="#d7bd7a" stroke-width="5" stroke-linecap="round"/><circle cx="139" cy="133" r="4" fill="#f3d996"/>
+<!-- tender wheels -->
+<circle cx="260" cy="140" r="12" fill="#071a39" stroke="url(#brass)" stroke-width="3"/><circle cx="313" cy="140" r="12" fill="#071a39" stroke="url(#brass)" stroke-width="3"/>
+<!-- lamps and starlight -->
+<circle cx="27" cy="112" r="7" fill="#fff1b7" stroke="#d8b66d" stroke-width="3" filter="url(#steamGlow)"/>
+<path d="m335 28 4 10 10 4-10 4-4 10-4-10-10-4 10-4Z" fill="#c7f36a" filter="url(#steamGlow)"/>
+<path d="m27 30 3 7 7 3-7 3-3 7-3-7-7-3 7-3Z" fill="#8debd0" filter="url(#steamGlow)"/>
+</svg>
