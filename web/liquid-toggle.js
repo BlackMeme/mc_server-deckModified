@@ -36,8 +36,8 @@ class LiquidToggle {
       if (!track.hasPointerCapture?.(event.pointerId)) return;
       const delta = event.clientX - this.startX;
       if (Math.abs(delta) > 3) this.dragged = true;
-      const origin = this.startChecked ? 44 : 0;
-      const x = Math.max(0, Math.min(44, origin + delta));
+      const origin = this.startChecked ? 32 : 0;
+      const x = Math.max(0, Math.min(32, origin + delta));
       const stretch = this.dragged ? 1.08 : 1;
       track.querySelector(".liq-thumb").style.transform =
         "translateX(" + x + "px) scaleX(" + stretch + ")";
