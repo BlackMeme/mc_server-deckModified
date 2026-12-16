@@ -9,7 +9,7 @@
    The original TSX uses Framer Motion springs. This app is intentionally
    vanilla HTML/JS, so the same pointer/keyboard behaviour is kept with a
    native transform transition rather than adding an unused React runtime. */
-export class LiquidToggle {
+class LiquidToggle {
   constructor(input, track) {
     this.input = input;
     this.track = track;
