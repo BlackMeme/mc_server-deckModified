@@ -1136,6 +1136,38 @@ async fn read_data_file(engine: &SharedPodmanEngine, relative: &str) -> Result<V
     Ok(serde_json::json!({"path":relative,"content":content,"bytes":size}))
 }
 
+async fn write_data_file(engine: &SharedPodmanEngine, relative: &str, content: &str) -> Result<Value, String> {
+    const MAX_TEXT_BYTES: usize = 1024 * 1024;
+    let extension = Path::new(relative).extension().and_then(|v| v.to_str()).unwrap_or("").to_ascii_lowercase();
+    if !["txt", "json", "properties", "cfg", "toml", "yaml", "yml", "ini"].contains(&extension.as_str()) {
+        return Err("Édition autorisée uniquement pour les fichiers texte .txt, .json, .properties, .cfg, .toml, .yaml, .yml et .ini.".into());
+    }
+    if content.len() > MAX_TEXT_BYTES || content.contains('\0') || content.contains('\u{fffd}') {
+        return Err("Contenu refusé : maximum 1 Mio, texte UTF-8 uniquement.".into());
+    }
+    let file = resolve_container_data_path(engine, relative).await?;
+    let file_raw = file.to_string_lossy().to_string();
+    let (stat_ok, kind) = engine.run_podman(&["unshare", "stat", "-c", "%F", "--", &file_raw]).await;
+    if !stat_ok || !kind.trim().contains("regular file") {
+        return Err("Seuls les fichiers existants et ordinaires peuvent être modifiés.".into());
+    }
+    let staging = engine.base_dir.join("staging");
+    fs::create_dir_all(&staging).map_err(|e| format!("Création du staging impossible : {}", e))?;
+    let temporary = staging.join(format!(".file-edit-{}.tmp", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));
+    fs::write(&temporary, content.as_bytes()).map_err(|e| format!("Écriture temporaire impossible : {}", e))?;
+    let source = temporary.to_string_lossy().to_string();
+    let (copied, detail) = engine.run_podman(&["unshare", "cp", "--", &source, &file_raw]).await;
+    let _ = fs::remove_file(&temporary);
+    if !copied {
+        return Err(format!("Écriture dans le volume Podman impossible : {}", detail));
+    }
+    let (chmod_ok, chmod_detail) = engine.run_podman(&["unshare", "chmod", "0644", "--", &file_raw]).await;
+    if !chmod_ok {
+        return Err(format!("Fichier copié, mais permissions impossibles à régler : {}", chmod_detail));
+    }
+    Ok(serde_json::json!({"path":relative,"bytes":content.len(),"message":"Fichier enregistré. Redémarre le serveur si cette configuration est lue uniquement au démarrage."}))
+}
+
 async fn modrinth_search(query: &str) -> Result<Value, String> {
     let query = query.trim();
     if query.is_empty() || query.len() > 120 { return Err("Saisis un nom de modpack (120 caractères maximum).".into()); }
@@ -1646,6 +1678,7 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
     let body_limit = if method == "POST" && target == "/api/loader" { Some(4096u64) }
         else if method == "POST" && target == "/api/command" { Some(4096u64) }
         else if method == "POST" && target == "/api/server-properties" { Some(16 * 1024u64) }
+        else if method == "PUT" && target.starts_with("/api/file?") { Some((1024 * 1024 + 8192) as u64) }
         else if method == "POST" && target == "/api/world-import" { Some(16 * 1024u64) }
         else if method == "PUT" && target == "/api/server-icon" { Some(256 * 1024u64) }
         else { None };
