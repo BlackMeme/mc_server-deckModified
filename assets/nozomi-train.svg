@@ -27,6 +27,11 @@
 <path d="M176 34h42v40h-42Z" fill="#1c4d7b" stroke="#7ed9df" stroke-width="2"/>
 <image href="/assets/nozomi-portrait.webp" x="174" y="22" width="48" height="58" preserveAspectRatio="xMidYMid slice" clip-path="url(#cab)"/>
 <path d="M170 82h54v10h-54" fill="#0b1c3b" stroke="url(#brass)" stroke-width="2"/>
+<!-- Nozomi rides on the locomotive itself, not as a face pasted into the cab. -->
+<g>
+ <animateTransform attributeName="transform" type="translate" values="0 0;0 -2;0 0" dur="1.15s" repeatCount="indefinite"/>
+ <image href="/assets/nozomi-character.webp" x="104" y="-2" width="92" height="102" preserveAspectRatio="xMidYMid meet"/>
+</g>
 <!-- boiler bands and gold crest -->
 <path d="M73 55v57m12-61v64m81-61v62" stroke="#d9b96f" stroke-width="3" opacity=".9"/>
 <circle cx="121" cy="83" r="12" stroke="#f0d99c" stroke-width="2"/><path d="m121 68 4 11 11 4-11 4-4 11-4-11-11-4 11-4Z" fill="#c7f36a" stroke="#e9d39a" stroke-width="1.5"/>
