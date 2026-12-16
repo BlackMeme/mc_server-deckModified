@@ -1700,6 +1700,12 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
     if target.starts_with("/api/") && auth != format!("Bearer {}", secret) {
         drop(reader); response(&mut stream, "401 Unauthorized", "application/json", "{\"error\":\"Unauthorized\"}"); return;
     }
+    if method == "GET" && target == "/assets/liquid-toggle.js" {
+        const LIQUID_TOGGLE_JS: &[u8] = include_bytes!("../../web/liquid-toggle.js");
+        drop(reader);
+        response_bytes(&mut stream, "200 OK", "text/javascript; charset=utf-8", LIQUID_TOGGLE_JS);
+        return;
+    }
     if method == "GET" && target == "/assets/nozomi-portrait.webp" {
         const NOZOMI_PORTRAIT: &[u8] = include_bytes!("../../assets/nozomi-portrait.webp");
         drop(reader);
