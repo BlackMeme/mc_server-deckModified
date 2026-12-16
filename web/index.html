@@ -210,7 +210,7 @@ html[data-theme="nozomi"] .card h2,html[data-theme="nozomi"] .card h3{color:#f0d
 .upload-progress{position:relative;height:12px;border:1px solid rgba(126,199,219,.28);background:repeating-linear-gradient(90deg,rgba(170,194,208,.16) 0 2px,transparent 2px 18px),linear-gradient(180deg,#07172a,#0d2740);box-shadow:inset 0 2px 5px #020916;border-radius:4px;overflow:visible;margin:15px 0 12px}
 .upload-progress i{position:relative;display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#2673bd,#65d8d2 72%,#d7bd7d);box-shadow:0 0 12px rgba(94,205,216,.42);transition:width .2s ease}
 .upload-progress i:after{content:"";position:absolute;right:-31px;top:-47px;width:62px;height:62px;background:url('/assets/nozomi-train.svg') center/contain no-repeat;filter:drop-shadow(0 3px 8px rgba(65,210,195,.4));animation:nozomiTrainBob .55s ease-in-out infinite alternate;pointer-events:none}
-@keyframes nozomiTrainBob{from{transform:translateY(1px)}to{transform:translateY(-2px)}}
+@keyframes nozomiTrainBob{from{transform:scaleX(-1) translateY(1px)}to{transform:scaleX(-1) translateY(-2px)}}
 #serverLogs{border:1px solid rgba(114,185,217,.24)!important;box-shadow:inset 0 0 30px rgba(0,0,0,.24);background:linear-gradient(145deg,#071629,#091d32)!important;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace!important;color:#cce5f2!important}
 .log-toolbar{padding:10px 12px;border:1px solid rgba(114,185,217,.2);border-bottom:0;border-radius:12px 12px 0 0;background:linear-gradient(100deg,rgba(20,59,88,.78),rgba(8,28,51,.88))}
 .error-toast img,.startup-toast img,.loader-card img{mix-blend-mode:normal!important;background:transparent!important;object-fit:contain;filter:drop-shadow(0 5px 12px rgba(80,210,190,.22))}
