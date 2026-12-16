@@ -1701,9 +1701,15 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         drop(reader); response(&mut stream, "401 Unauthorized", "application/json", "{\"error\":\"Unauthorized\"}"); return;
     }
     if method == "GET" && target == "/assets/nozomi-portrait.webp" {
-        const NOZOMI_PORTRAIT: &[u8] = include_bytes!("../../assets/nozomi-character.webp");
+        const NOZOMI_PORTRAIT: &[u8] = include_bytes!("../../assets/nozomi-portrait.webp");
         drop(reader);
         response_bytes(&mut stream, "200 OK", "image/webp", NOZOMI_PORTRAIT);
+        return;
+    }
+    if method == "GET" && target == "/assets/nozomi-character.webp" {
+        const NOZOMI_CHARACTER: &[u8] = include_bytes!("../../assets/nozomi-character.webp");
+        drop(reader);
+        response_bytes(&mut stream, "200 OK", "image/webp", NOZOMI_CHARACTER);
         return;
     }
     if method == "GET" && target == "/assets/nozomi-railway.svg" {
