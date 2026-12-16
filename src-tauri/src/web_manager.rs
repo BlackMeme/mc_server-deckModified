@@ -2038,6 +2038,23 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
             },
             Err(error) => ("500 Internal Server Error", "application/json", serde_json::json!({"error":error.to_string()}).to_string())
         }
+    } else if method == "PUT" && target.starts_with("/api/file?") {
+        let relative = query_value(target, "path");
+        let parsed: Value = match serde_json::from_slice(&request_body) {
+            Ok(value) => value,
+            Err(error) => return response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":format!("JSON invalide : {}", error)}).to_string()),
+        };
+        let Some(content) = parsed.get("content").and_then(Value::as_str) else {
+            return response(&mut stream, "400 Bad Request", "application/json", "{\"error\":\"Champ content manquant\"}");
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        match runtime {
+            Ok(rt) => match rt.block_on(write_data_file(&engine, &relative, content)) {
+                Ok(data) => ("200 OK", "application/json", data.to_string()),
+                Err(error) => ("400 Bad Request", "application/json", serde_json::json!({"error":error}).to_string())
+            },
+            Err(error) => ("500 Internal Server Error", "application/json", serde_json::json!({"error":error.to_string()}).to_string())
+        }
     } else if method == "GET" && target == "/api/status" {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
         match runtime { Ok(rt) => { let s = rt.block_on(engine.get_pod_status_detailed()); ("200 OK", "application/json", serde_json::to_string(&s).unwrap_or_else(|_| "{}".into())) }, Err(e) => ("500 Internal Server Error", "text/plain", e.to_string()) }
