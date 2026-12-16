@@ -503,6 +503,7 @@ html.pahya-flash .pahya-wink:after{animation:nozomiBlink .62s ease-in-out}
 <div id="startupToast" class="startup-toast hidden"><img src="https://i.imgur.com/XheofpF.gif" alt="Nozomi walking" onerror="this.onerror=null;this.src='/assets/nozomi-character.webp'"><div class="startup-info"><div id="startupTitle" class="startup-title">Démarrage de Minecraft</div><div id="startupPhase" class="startup-phase">Initialisation…</div><div id="startupProgress" class="startup-progress indeterminate"><i id="startupProgressBar"></i></div></div></div>
 <div id="loader" class="loader hidden"><div class="loader-card"><img src="https://i.imgur.com/XheofpF.gif" alt="Nozomi walking" loading="eager" decoding="async" onerror="this.onerror=null;this.src='/assets/nozomi-character.webp'"><h2 id="loaderTitle">Démarrage du serveur<span class="dots"></span></h2><p id="loaderText">Minecraft initialise les mods et le monde. Cela peut prendre quelques minutes.</p><button id="loaderClose" class="btn" style="margin-top:16px">Masquer et consulter la console</button></div></div>
 <div id="errorToast" class="error-toast hidden" role="alert" aria-live="assertive"><img src="https://i.imgur.com/Fwtc06F.gif" alt="Nozomi surprised reaction" loading="eager" decoding="async" onerror="this.onerror=null;this.src='/assets/nozomi-character.webp'"><div><strong id="errorTitle">Une erreur est survenue</strong><p id="errorMessage"></p></div><button id="errorClose" aria-label="Fermer">×</button></div>
+<script src="/assets/liquid-toggle.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const themeSelect=$('themeSelect');
@@ -564,21 +565,7 @@ function applyWebLanguage(lang){
  if(webLanguage)webLanguage.value=value;
 }
 const webPahyaMode=$('webPahyaMode');let savedWebLanguage='en',savedPahya=false;try{savedWebLanguage=localStorage.getItem('mcdeck-web-language')||'en';savedPahya=localStorage.getItem('mcdeck-web-pahya')==='true'}catch(_){}if(webPahyaMode)webPahyaMode.checked=savedPahya;applyWebLanguage(savedWebLanguage);if(webLanguage)webLanguage.addEventListener('change',()=>applyWebLanguage(webLanguage.value));if(webPahyaMode)webPahyaMode.addEventListener('change',()=>{try{localStorage.setItem('mcdeck-web-pahya',String(webPahyaMode.checked))}catch(_){}applyWebLanguage(webLanguage?.value||'en');if(webPahyaMode.checked){document.documentElement.classList.remove('pahya-flash');void document.documentElement.offsetWidth;document.documentElement.classList.add('pahya-flash');setTimeout(()=>document.documentElement.classList.remove('pahya-flash'),950)}});
-/* LiquidToggle: native pointer handling keeps this small control dependency-free
-   in the project's existing vanilla JavaScript frontend (no React runtime). */
-class LiquidToggle{
- constructor(input,track){
-  this.input=input;this.track=track;this.startX=0;this.startChecked=input.checked;this.dragged=false;
-  this.sync=()=>{track.dataset.on=String(input.checked)};
-  input.addEventListener('change',this.sync);this.sync();
-  track.addEventListener('pointerdown',e=>{e.preventDefault();this.startX=e.clientX;this.startChecked=input.checked;this.dragged=false;track.setPointerCapture?.(e.pointerId)});
-  track.addEventListener('pointermove',e=>{if(!track.hasPointerCapture?.(e.pointerId))return;const delta=e.clientX-this.startX;if(Math.abs(delta)>3)this.dragged=true;const x=Math.max(0,Math.min(44,(this.startChecked?44:0)+delta));track.querySelector('.liq-thumb').style.transform='translateX('+x+'px) scaleX('+(this.dragged?1.08:1)+')'});
-  const release=e=>{if(!track.hasPointerCapture?.(e.pointerId))return;try{track.releasePointerCapture(e.pointerId)}catch(_){};input.checked=this.dragged?((e.clientX-this.startX)>0?true:(e.clientX-this.startX)<0?false:this.startChecked):!this.startChecked;track.querySelector('.liq-thumb').style.transform='';input.dispatchEvent(new Event('change',{bubbles:true}))};
-  track.addEventListener('pointerup',release);track.addEventListener('pointercancel',release);
-  track.addEventListener('click',e=>e.preventDefault());
- }
-}
-if(webPahyaMode)new LiquidToggle(webPahyaMode,webPahyaMode.nextElementSibling);
+if(webPahyaMode)new window.LiquidToggle(webPahyaMode,webPahyaMode.nextElementSibling);
 
 function applyTheme(name){const allowed=['nozomi','liquid-dark','liquid-light','frosted'];const theme=allowed.includes(name)?name:'nozomi';document.documentElement.dataset.theme=theme;try{localStorage.setItem('mcdeck-theme',theme)}catch(_){}if(themeSelect)themeSelect.value=theme}
 let initialTheme='nozomi';try{initialTheme=localStorage.getItem('mcdeck-theme')||'nozomi'}catch(_){}applyTheme(initialTheme);
