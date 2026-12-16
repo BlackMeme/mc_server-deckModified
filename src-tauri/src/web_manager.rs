@@ -1724,6 +1724,22 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
         response_bytes(&mut stream, "200 OK", "image/svg+xml; charset=utf-8", NOZOMI_RAILWAY);
         return;
     }
+    if method == "GET" && target == "/assets/nozomi-modpack-train.svg" {
+        const ART: &[u8] = include_bytes!("../../assets/nozomi-modpack-train.svg");
+        drop(reader); response_bytes(&mut stream, "200 OK", "image/svg+xml; charset=utf-8", ART); return;
+    }
+    if method == "GET" && target == "/assets/nozomi-modpack-crates.svg" {
+        const ART: &[u8] = include_bytes!("../../assets/nozomi-modpack-crates.svg");
+        drop(reader); response_bytes(&mut stream, "200 OK", "image/svg+xml; charset=utf-8", ART); return;
+    }
+    if method == "GET" && target == "/assets/nozomi-modpack-console.svg" {
+        const ART: &[u8] = include_bytes!("../../assets/nozomi-modpack-console.svg");
+        drop(reader); response_bytes(&mut stream, "200 OK", "image/svg+xml; charset=utf-8", ART); return;
+    }
+    if method == "GET" && target == "/assets/nozomi-modpack-adventure.svg" {
+        const ART: &[u8] = include_bytes!("../../assets/nozomi-modpack-adventure.svg");
+        drop(reader); response_bytes(&mut stream, "200 OK", "image/svg+xml; charset=utf-8", ART); return;
+    }
     if method == "GET" && target == "/assets/nozomi-train.svg" {
         const NOZOMI_TRAIN: &[u8] = include_bytes!("../../assets/nozomi-train.svg");
         drop(reader);
