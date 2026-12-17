@@ -1530,7 +1530,10 @@ fn list_server_backups(engine: &SharedPodmanEngine) -> Value {
                 if meta.is_file() && entry.path().extension().and_then(|e| e.to_str()) == Some("json") {
                     let filename = entry.file_name().to_string_lossy().to_string();
                     let value = fs::read_to_string(entry.path()).ok().and_then(|raw| serde_json::from_str::<Value>(&raw).ok()).unwrap_or(Value::Null);
-                    backups.push(serde_json::json!({"kind":"profile","filename":filename,"name":value.pointer("/modpack/name").cloned().unwrap_or(Value::String("Profil serveur".into())),"minecraft":value.pointer("/modpack/minecraft").cloned().unwrap_or(Value::Null),"bytes":meta.len(),"modified":meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)}));
+                    let source_filename = value.pointer("/modpack/filename").and_then(Value::as_str).unwrap_or("").to_string();
+                    let restorable = source_filename.to_ascii_lowercase().ends_with(".mrpack")
+                        && safe_upload_name(&source_filename).map(|name| find_import_file(engine, &name).is_file()).unwrap_or(false);
+                    backups.push(serde_json::json!({"kind":"profile","filename":filename,"name":value.pointer("/modpack/name").cloned().unwrap_or(Value::String("Profil serveur".into())),"minecraft":value.pointer("/modpack/minecraft").cloned().unwrap_or(Value::Null),"source_filename":source_filename,"restorable":restorable,"bytes":meta.len(),"modified":meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)}));
                 }
             }
         }
@@ -1912,6 +1915,33 @@ fn handle_client(mut stream: TcpStream, peer: SocketAddr, engine: SharedPodmanEn
     }
     if method == "GET" && target == "/api/backups" {
         response(&mut stream, "200 OK", "application/json", &list_server_backups(&engine).to_string());
+        return;
+    }
+    if method == "POST" && target.starts_with("/api/profile-restore?filename=") {
+        let filename = query_value(target, "filename");
+        let safe = filename.ends_with(".json") && !filename.contains('/') && !filename.contains('\\') && !filename.contains("..");
+        if !safe {
+            response(&mut stream, "400 Bad Request", "application/json", "{\\"error\\":\\"Nom de profil invalide\\"}");
+            return;
+        }
+        let profile_path = engine.base_dir.join("profiles").join(&filename);
+        let snapshot = match fs::read_to_string(&profile_path).ok().and_then(|raw| serde_json::from_str::<Value>(&raw).ok()) {
+            Some(value) => value,
+            None => { response(&mut stream, "404 Not Found", "application/json", "{\\"error\\":\\"Profil introuvable ou invalide\\"}"); return; }
+        };
+        let source_filename = snapshot.pointer("/modpack/filename").and_then(Value::as_str).unwrap_or("");
+        let source_name = match safe_upload_name(source_filename).filter(|name| name.to_ascii_lowercase().ends_with(".mrpack")) {
+            Some(name) if find_import_file(&engine, &name).is_file() => name,
+            _ => { response(&mut stream, "409 Conflict", "application/json", "{\\"error\\":\\"L'archive MRPACK d'origine n'est plus disponible dans les modpacks reçus. Réimporte-la pour restaurer ce profil.\\"}"); return; }
+        };
+        let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            Ok(runtime) => runtime,
+            Err(error) => { response(&mut stream, "500 Internal Server Error", "application/json", &serde_json::json!({"error":error.to_string()}).to_string()); return; }
+        };
+        match runtime.block_on(install_mrpack(&engine, &source_name)) {
+            Ok(data) => response(&mut stream, "200 OK", "application/json", &data.to_string()),
+            Err(error) => response(&mut stream, "400 Bad Request", "application/json", &serde_json::json!({"error":error}).to_string()),
+        }
         return;
     }
     if method == "POST" && target == "/api/profile-save" {
