@@ -2255,7 +2255,16 @@ async fn collect_metrics(engine: &SharedPodmanEngine) -> Metrics {
     // La partition /home est celle qui contient les mondes et les modpacks sur SteamOS.
     // Ne pas se limiter au HOME privé de Flatpak : il peut être un sous-dossier de /home.
     let disk_path = if Path::new("/home").exists() { PathBuf::from("/home") } else { dirs::home_dir().unwrap_or_else(|| PathBuf::from("/")) };
-    let (disk_used,disk_total)=match std::process::Command::new("df").args(["-B1","--output=used,size"]).arg(&disk_path).output() {
+    let mut df = if std::env::var_os("FLATPAK_ID").is_some() {
+        let mut command = std::process::Command::new("flatpak-spawn");
+        command.args(["--host", "df", "-B1", "--output=used,size"]);
+        command
+    } else {
+        let mut command = std::process::Command::new("df");
+        command.args(["-B1", "--output=used,size"]);
+        command
+    };
+    let (disk_used,disk_total)=match df.arg(&disk_path).output() {
         Ok(o) if o.status.success()=>String::from_utf8_lossy(&o.stdout).lines().nth(1).and_then(|l|{let mut p=l.split_whitespace();Some((p.next()?.parse::<u64>().ok()?,p.next()?.parse::<u64>().ok()?))}).unwrap_or((0,0)),
         _=>(0,0)
     };
