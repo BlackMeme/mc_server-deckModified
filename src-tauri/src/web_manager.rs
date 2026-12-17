@@ -2161,7 +2161,27 @@ pub fn start(engine: SharedPodmanEngine) -> Result<WebManagerInfo, String> {
 struct Metrics {
     cpu_percent: f64, ram_used_mb: u64, ram_total_mb: u64, ram_percent: f64,
     disk_used_gb: f64, disk_total_gb: f64, disk_percent: f64,
+    minecraft_data_gb: f64, worlds_gb: f64, modpack_data_gb: f64,
     container_cpu_percent: Option<f64>, container_memory: Option<String>,
+}
+fn directory_size(path: &Path) -> u64 {
+    let mut total = 0u64;
+    let entries = match fs::read_dir(path) { Ok(entries) => entries, Err(_) => return 0 };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let metadata = match fs::symlink_metadata(&path) { Ok(metadata) => metadata, Err(_) => continue };
+        if metadata.file_type().is_symlink() { continue; }
+        if metadata.is_file() { total = total.saturating_add(metadata.len()); }
+        else if metadata.is_dir() { total = total.saturating_add(directory_size(&path)); }
+    }
+    total
+}
+fn world_directories_size(data_dir: &Path) -> u64 {
+    let entries = match fs::read_dir(data_dir) { Ok(entries) => entries, Err(_) => return 0 };
+    entries.flatten().filter_map(|entry| {
+        let path = entry.path();
+        if path.is_dir() && path.join("level.dat").is_file() { Some(directory_size(&path)) } else { None }
+    }).fold(0u64, u64::saturating_add)
 }
 fn cpu_snapshot() -> Option<(u64,u64)> {
     let s=fs::read_to_string("/proc/stat").ok()?;
@@ -2202,10 +2222,16 @@ async fn collect_metrics(engine: &SharedPodmanEngine) -> Metrics {
         _=>0.0
     };
     let (used,total)=memory_snapshot().unwrap_or((0,0));
-    let (disk_used,disk_total)=match std::process::Command::new("df").args(["-B1","--output=used,size"]).arg(dirs::home_dir().unwrap_or_else(||PathBuf::from("/"))).output() {
+    // La partition /home est celle qui contient les mondes et les modpacks sur SteamOS.
+    // Ne pas se limiter au HOME privé de Flatpak : il peut être un sous-dossier de /home.
+    let disk_path = if Path::new("/home").exists() { PathBuf::from("/home") } else { dirs::home_dir().unwrap_or_else(|| PathBuf::from("/")) };
+    let (disk_used,disk_total)=match std::process::Command::new("df").args(["-B1","--output=used,size"]).arg(&disk_path).output() {
         Ok(o) if o.status.success()=>String::from_utf8_lossy(&o.stdout).lines().nth(1).and_then(|l|{let mut p=l.split_whitespace();Some((p.next()?.parse::<u64>().ok()?,p.next()?.parse::<u64>().ok()?))}).unwrap_or((0,0)),
         _=>(0,0)
     };
+    let minecraft_data_bytes = directory_size(&engine.data_dir);
+    let worlds_bytes = world_directories_size(&engine.data_dir);
+    let modpack_data_bytes = minecraft_data_bytes.saturating_sub(worlds_bytes);
     let (_,stats)=engine.run_podman(&["stats","--no-stream","--format","json","mc-server"]).await;
     let value:Value=serde_json::from_str(&stats).unwrap_or(Value::Null);
     let row=value.as_array().and_then(|a|a.first()).unwrap_or(&value);
@@ -2216,6 +2242,9 @@ async fn collect_metrics(engine: &SharedPodmanEngine) -> Metrics {
         ram_percent:if total>0 {used as f64*100.0/total as f64}else{0.0},
         disk_used_gb:disk_used as f64/1_000_000_000.0, disk_total_gb:disk_total as f64/1_000_000_000.0,
         disk_percent:if disk_total>0 {disk_used as f64*100.0/disk_total as f64}else{0.0},
+        minecraft_data_gb:minecraft_data_bytes as f64/1_000_000_000.0,
+        worlds_gb:worlds_bytes as f64/1_000_000_000.0,
+        modpack_data_gb:modpack_data_bytes as f64/1_000_000_000.0,
         container_cpu_percent, container_memory
     }
 }
